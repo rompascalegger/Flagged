@@ -736,9 +736,9 @@
     }
 
     /* ---------------- Karten / Hand ---------------- */
-    buildDeck(cls) {
+    buildDeck(cls, list) {
       const deck = [];
-      for (const [id, n] of DECKS[cls]) for (let i = 0; i < n; i++) deck.push({ uid: UID++, id });
+      for (const [id, n] of (list || DECKS[cls])) for (let i = 0; i < n; i++) deck.push({ uid: UID++, id });
       return shuffle(deck);
     }
     async draw(p, n = 1, noLimit = false) {
@@ -1006,8 +1006,9 @@
       const [c0, c1] = [this.P(0).cls, this.P(1).cls];
       this.newFig(0, 'hero', START[0].x, START[0].y);
       this.newFig(1, 'hero', START[1].x, START[1].y);
-      this.P(0).deck = this.buildDeck(c0);
-      this.P(1).deck = this.buildDeck(c1);
+      const lists = this.opts.decks || [];
+      this.P(0).deck = this.buildDeck(c0, lists[0]);
+      this.P(1).deck = this.buildDeck(c1, lists[1]);
       if (this.level === 'boss') this.P(1).wallsLeft = 12;
       this.render();
       await this.ui.announce('Aufstellung', 'silver');

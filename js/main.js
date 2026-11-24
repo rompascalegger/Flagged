@@ -94,6 +94,7 @@
       else if (where === 'cards') { this.renderCompendium('all'); $('#compendium').classList.add('open'); }
       else if (where === 'cards-close') $('#compendium').classList.remove('open');
       else if (where === 'start') this.startGame();
+      else if (where === 'collection') { this.abortGame(); window.FX_COLL.open('packs'); }
       else if (where === 'menu') {
         const m = window.FX_UI.modal(`<h3>Menü</h3><div class="opt-list">
           <button class="btn opt" data-m="rules">Regeln</button><button class="btn opt" data-m="cards">Kartenkompendium</button>
@@ -122,7 +123,11 @@
       $('#pick-op').innerHTML = order.map(c => `<button class="op-pick" data-op="${c}" style="--cc:${CLASS_INFO[c].color}"><span class="op-sig">${SIGILS[CLASS_INFO[c].sigil]}</span><b>${CLASS_INFO[c].alt}</b><small>${HEROES[c].name}</small></button>`).join('')
         + `<button class="op-pick" data-op="random" style="--cc:#c9c9d6"><span class="op-sig">?</span><b>Zufall</b><small>Überraschung</small></button>`;
       $('#pick-lvl').innerHTML = LEVELS.map(l => `<button class="lvl-pick ${l.id}" data-lvl="${l.id}"><span class="li">${l.icon}</span><b>${l.name}</b><small>${l.desc}</small></button>`).join('');
+      $('#screen-setup').addEventListener('change', (e) => {
+        if (e.target.matches('[data-deck]')) { window.FX_COLL.setActive(this.sel.me, e.target.value); this.renderSetup(); }
+      });
       $('#screen-setup').addEventListener('click', (e) => {
+        if (e.target.closest('[data-editdecks]')) { window.FX_SFX.play('click'); window.FX_COLL.open('decks', this.sel.me); return; }
         const a = e.target.closest('[data-me]'), b = e.target.closest('[data-op]'), c = e.target.closest('[data-lvl]');
         if (a) this.sel.me = a.dataset.me;
         if (b) this.sel.op = b.dataset.op;
@@ -136,6 +141,12 @@
       $$('[data-lvl]').forEach(e => e.classList.toggle('on', e.dataset.lvl === this.sel.level));
       $('#screen-setup').classList.toggle('boss', this.sel.level === 'boss');
       const h = HEROES[this.sel.me];
+      const CO = window.FX_COLL;
+      const decks = CO.savedDecks(this.sel.me);
+      const act = CO.activeId(this.sel.me);
+      $('#pick-deck').innerHTML = `<span class="pd-label">Dein Deck:</span>
+        <select data-deck><option value="">Starterdeck (40 Karten)</option>${decks.map(d => { const v = CO.validate(this.sel.me, d.cards); return `<option value="${d.id}" ${d.id === act ? 'selected' : ''} ${v.ok ? '' : 'disabled'}>${d.name.replace(/</g, '&lt;')}${v.ok ? '' : ` (${v.stats.total}/40 – unvollständig)`}</option>`; }).join('')}</select>
+        <button class="btn small" data-editdecks>Decks bauen &amp; bearbeiten</button>`;
       $('#setup-summary').innerHTML = `<b>${h.name}</b> gegen <b>${this.sel.op === 'random' ? 'einen zufälligen Gegner' : CLASS_INFO[this.sel.op].alt}</b> · Stufe <b>${LEVELS.find(l => l.id === this.sel.level).name}</b>`;
     },
     startGame() {
@@ -147,7 +158,8 @@
       this.show('game');
       document.body.classList.remove('puzzle-mode');
       $('#screen-game').classList.toggle('bossfight', this.sel.level === 'boss');
-      const g = new window.FX_ENGINE.Game({ ui: window.FX_UI, heroes: [this.sel.me, op], level: this.sel.level });
+      const myDeck = window.FX_COLL.activeDeckList(this.sel.me);
+      const g = new window.FX_ENGINE.Game({ ui: window.FX_UI, heroes: [this.sel.me, op], level: this.sel.level, decks: [myDeck, null] });
       this.game = g;
       window.FX_UI.attach(g);
       const intro = async () => {
@@ -157,7 +169,7 @@
       };
       intro();
     },
-    afterGame(what) { if (what === 'again') this.startGame(); else this.nav('title'); },
+    afterGame(what) { if (what === 'again') this.startGame(); else if (what === 'collection') this.nav('collection'); else this.nav('title'); },
     recordWin(level) {
       try { const w = JSON.parse(localStorage.getItem('flagged.wins') || '{}'); w[level] = (w[level] || 0) + 1; localStorage.setItem('flagged.wins', JSON.stringify(w)); } catch (e) { }
     },

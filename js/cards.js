@@ -581,10 +581,10 @@
       if (s) for (const k of s.o.walls) g.destroyWall(k);
     } });
   def({ id: 68, name: 'Doppelschuss', cls: 'ranger', types: ['ultimate'], art: 'bow',
-    text: '+1 {PLAY2} oder +2 {P2}.',
+    text: '+2 {PLAY2} oder +2 {P2}.',
     play: async (g, c) => {
-      const v = await g.pickOption(c.p, [{ label: '+1 Karte spielen', value: 'play' }, { label: '+2 Karten ziehen', value: 'draw' }], 'Doppelschuss: Wähle', { ai: o => o.value === 'draw' ? (g.P(c.p).hand.length <= 2 ? 3 : 1) : (g.P(c.p).hand.length >= 2 ? 2 : 0) });
-      if (v === 'play') g.addPlays(1); else await g.draw(c.p, 2);
+      const v = await g.pickOption(c.p, [{ label: '+2 Karten spielen', value: 'play' }, { label: '+2 Karten ziehen', value: 'draw' }], 'Doppelschuss: Wähle', { ai: o => o.value === 'draw' ? (g.P(c.p).hand.length <= 2 ? 3 : 1) : (g.P(c.p).hand.length >= 2 ? 2.5 : 0) });
+      if (v === 'play') g.addPlays(2); else await g.draw(c.p, 2);
     } });
   def({ id: 69, name: 'Eilsamen', cls: 'ranger', types: ['klasse'], art: 'BEGLEITER',
     text: 'Wähle eines:\n• Du oder dein {BEGLEITER} erhält +1 {MOVEMENT_STRAIGHT}.\n• Ein verbündeter Spieler oder ein {BEGLEITER} nach Wahl erhält in seinem nächsten Zug +1 {MOVEMENT_STRAIGHT}.',

@@ -227,6 +227,7 @@
       const first = !st.solved[k];
       st.solved[k] = Date.now(); save(st);
       const s = streaks(st);
+      const gold = window.FX_COLL ? window.FX_COLL.rewardPuzzle(k) : 0;
       window.FX_SFX.play('win');
       setTimeout(() => {
         const m = window.FX_UI.modal(`<div class="go win">
@@ -234,6 +235,7 @@
           <div class="go-title">Gelöst!</div>
           <div class="go-sub">${esc(this.current.title)} ${this.stars(this.current.diff)}</div>
           <div class="go-stats"><div><b>${s.cur}</b>Serie</div><div><b>${s.best}</b>Beste Serie</div><div><b>${s.total}</b>Gelöst</div></div>
+          ${gold ? `<div class="go-gold">${window.FX_ICONS.SIGILS.coin}<span>+${gold} Gold</span></div>` : ''}
           ${first ? '' : '<div class="go-reason">Bereits zuvor gelöst</div>'}
           <div class="modal-btns"><button class="btn gold" data-x="cal">Zum Kalender</button><button class="btn ghost" data-x="again">Nochmals</button></div></div>`, 'gameover');
         m.onclick = (e) => { const b = e.target.closest('[data-x]'); if (!b) return; window.FX_UI.closeModal(); if (b.dataset.x === 'cal') this.back(); else this.start(this.currentDate); };
