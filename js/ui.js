@@ -311,7 +311,8 @@
     statsHTML(p) {
       const g = this.g; const P = g.P(p); const own = p === g.human;
       const pts = [0, 1].map(i => `<span class="pt ${i < P.points ? 'on' : ''}">${ICONS.FLAG}</span>`).join('');
-      const caps = Array.from({ length: 6 }, (_, i) => `<i class="${i < P.captures ? 'on' : ''}"></i>`).join('');
+      const lim = g.lifeLimit(p);
+      const caps = Array.from({ length: lim }, (_, i) => `<i class="${i < P.captures ? 'on' : ''}"></i>`).join('');
       const chips = [];
       if (P.carrying) chips.push(`<span class="chip gold">${ICONS.FLAG} trägt die Flagge</span>`);
       if (P.skip > 0) chips.push(`<span class="chip red">${SIGILS.hourglass} setzt ${P.skip}× aus</span>`);
@@ -323,11 +324,13 @@
       if (P.wolfMode) chips.push(`<span class="chip green">${ICONS.MODE} Wolfmodus</span>`);
       if (!P.heroKnown && g.clonesOf(p).length) chips.push(`<span class="chip arc">${ICONS.CLONES} Identität verborgen</span>`);
       if (!own) { const n = g.traps.filter(t => t.owner === p).length; if (n) chips.push(`<span class="chip arc">${ICONS.TRAP} ${n} verdeckte Falle${n > 1 ? 'n' : ''}</span>`); }
+      if (g.relay && !own) chips.push(`<span class="chip red">${SIGILS.skull || '☠'} Schrecken ${Math.min(g.relayIdx + 1, g.relay.length)}/${g.relay.length}</span>`);
       if (!g.heroOf(p) && !g.over) chips.push(`<span class="chip red">${SIGILS.hood} Held geschnappt</span>`);
-      const ability = (P.cls === 'knight' || P.cls === 'ranger') ? `<div class="abil ${P.abilityUsed ? 'used' : ''}">Heldenfähigkeit: ${P.abilityUsed ? 'verbraucht' : 'bereit'}</div>` : '';
+      const hasAb = g.hasAbil(p, 'knight') || g.hasAbil(p, 'ranger'); const abLeft = g.abilitiesLeft(p).length;
+      const ability = hasAb ? `<div class="abil ${abLeft ? '' : 'used'}">Heldenfähigkeit${P.cls === 'mystery' ? 'en' : ''}: ${abLeft ? (P.cls === 'mystery' ? abLeft + ' bereit' : 'bereit') : 'verbraucht'}</div>` : '';
       return `
         <div class="stat-row"><label>Flaggenpunkte</label><div class="pts">${pts}</div></div>
-        <div class="stat-row"><label>Geschnappt</label><div class="caps">${caps}<b>${P.captures}/6</b></div></div>
+        <div class="stat-row"><label>Geschnappt</label><div class="caps">${caps}<b>${P.captures}/${lim}</b></div></div>
         <div class="stat-grid">
           <div data-tip="Verbleibende Wände">${ICONS.WALLS}<b>${P.wallsLeft}</b></div>
           <div data-tip="Karten im Deck">${SIGILS.deck}<b>${P.deck.length}</b></div>
@@ -342,7 +345,7 @@
       const P = g.P(me), O = g.P(op);
       const lvl = { easy: 'Leicht', medium: 'Medium', hard: 'Stark', boss: 'Endboss' }[g.level];
       const lh = `
-        <div class="ptitle"><span class="who enemy">Gegner</span>${g.puzzle ? '' : `<span class="lvl ${g.level}">${lvl}</span>`}</div>
+        <div class="ptitle"><span class="who enemy">Gegner</span>${g.puzzle ? '' : g.opts.tower ? `<span class="lvl tower">${esc(g.opts.tower.label)}</span>` : `<span class="lvl ${g.level}">${lvl}</span>`}</div>
         <div class="herobox" data-act="zoomhero" data-cls="${O.cls}">${heroCardHTML(O.cls, { cls: 'mini' })}</div>
         ${this.statsHTML(op)}`;
       const L = $('#panel-left .pbody');
@@ -378,7 +381,7 @@
           ${win.length ? `<div class="tp-counter">${win.map((w, i) => `<button class="btn konter" data-act="counter" data-i="${i}">⚡ Konter: ${esc(CARDS[w.card.id].name)}</button>`).join('')}</div>` : ''}
           <div class="tp-btns">
             <button class="btn ${this.wallMode ? 'on' : ''}" data-act="wall" ${my && !g.busy && t.wallsUsed < t.walls && P.wallsLeft ? '' : 'disabled'}>${ICONS.WALL1} Wand setzen</button>
-            ${(P.cls === 'knight' || P.cls === 'ranger') ? `<button class="btn" data-act="hero" ${my && !g.busy && hs.usable ? '' : 'disabled'} data-tip="${esc(HEROES[P.cls].text.replace(/\{[A-Z0-9_]+\}/g, ''))}">${SIGILS[CLASS_INFO[P.cls].sigil]} Heldenfähigkeit</button>` : ''}
+            ${(g.hasAbil(me, 'knight') || g.hasAbil(me, 'ranger')) ? `<button class="btn" data-act="hero" ${my && !g.busy && hs.usable ? '' : 'disabled'} data-tip="${esc(HEROES[P.cls].text.replace(/\{[A-Z0-9_]+\}/g, ''))}">${SIGILS[CLASS_INFO[P.cls].sigil]} Heldenfähigkeit</button>` : ''}
             ${t.wallShifts > t.wallShiftsUsed && my ? `<button class="btn ${this.shiftMode ? 'on' : ''}" data-act="shift">${ICONS.MOVE_STRAIGHT} Wand verschieben</button>` : ''}
             ${g.mulliganAvailable && my ? `<button class="btn" data-act="mulligan" data-tip="Ganze Hand zurückmischen und 1 Karte weniger neu ziehen">↻ Mulligan</button>` : ''}
           </div>
@@ -775,19 +778,29 @@
       SFX.play(win ? 'win' : 'lose');
       setTimeout(() => {
         const boss = g.level === 'boss';
-        const gold = window.FX_COLL ? window.FX_COLL.rewardGame(win, g.level) : 0;
-        const m = this.modal(`<div class="go ${win ? 'win' : 'lose'}">
-          <div class="go-sigil">${win ? ICONS.FLAG : SIGILS.dagger}</div>
+        const tw = g.opts.tower ? window.FX_TOWER.onGameOver(win, g) : null;
+        const gold = tw ? tw.gold : (window.FX_COLL ? window.FX_COLL.rewardGame(win, g.level) : 0);
+        const sub = tw ? (win ? (g.opts.tower.final ? 'Die Vier Schrecken sind gefallen. Der Turm gehört dir.' : 'Der Schrecken weicht – eine Medaille glüht in deiner Hand.') : 'Der Turm hat dich verschlungen.')
+          : (win ? (boss ? 'Der Endboss ist gefallen. Dein Name wird in Legenden besungen.' : 'Die Flaggen gehören dir.') : 'Die Schatten haben dich verschlungen.');
+        const m = this.modal(`<div class="go ${win ? 'win' : 'lose'}${tw ? ' tower' : ''}">
+          ${tw && win ? '' : `<div class="go-sigil">${win ? ICONS.FLAG : SIGILS.dagger}</div>`}
           <div class="go-title">${win ? 'Sieg' : 'Niederlage'}</div>
-          <div class="go-sub">${win ? (boss ? 'Der Endboss ist gefallen. Dein Name wird in Legenden besungen.' : 'Die Flaggen gehören dir.') : 'Die Schatten haben dich verschlungen.'}</div>
+          <div class="go-sub">${sub}</div>
+          ${tw ? tw.html : ''}
           <div class="go-reason">${esc(res.reason)}</div>
-          <div class="go-stats"><div><b>${g.P(g.human).points}</b>Flaggenpunkte</div><div><b>${g.P(1 - g.human).captures}</b>Gegner geschnappt</div><div><b>${g.P(g.human).turnCount}</b>Züge</div></div>
-          ${gold ? `<div class="go-gold">${SIGILS.coin}<span>+${gold} Gold</span></div>` : ''}
-          <div class="modal-btns"><button class="btn gold" data-go="again">Revanche</button><button class="btn" data-go="collection">Booster öffnen</button><button class="btn ghost" data-go="menu">Hauptmenü</button></div>
+          <div class="go-stats"><div><b>${g.relay ? g.relayIdx + '/4' : g.P(g.human).points}</b>${g.relay ? 'Schrecken bezwungen' : 'Flaggenpunkte'}</div><div><b>${g.relay ? g.P(g.human).captures : g.P(1 - g.human).captures}</b>${g.relay ? 'Leben verloren' : 'Gegner geschnappt'}</div><div><b>${g.P(g.human).turnCount}</b>Züge</div></div>
+          ${gold && !tw ? `<div class="go-gold">${SIGILS.coin}<span>+${gold} Gold</span></div>` : ''}
+          <div class="modal-btns">${tw ? `<button class="btn gold" data-go="tower">Zum Turm</button><button class="btn" data-go="again">${win ? 'Erneut kämpfen' : 'Neuer Versuch'}</button>` : `<button class="btn gold" data-go="again">Revanche</button><button class="btn" data-go="collection">Booster öffnen</button>`}<button class="btn ghost" data-go="menu">Hauptmenü</button></div>
         </div>`, 'gameover');
         m.onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b) return; this.closeModal(); window.FX_MAIN && window.FX_MAIN.afterGame(b.dataset.go); };
-        if (win && window.FX_MAIN) window.FX_MAIN.recordWin(g.level);
+        if (win && window.FX_MAIN && !tw) window.FX_MAIN.recordWin(g.level);
       }, 900);
+    },
+    async relaySpawn(cls, idx, n) {
+      SFX.play('boss');
+      const sh = $('#screen-game'); sh.classList.remove('relay-shake'); void sh.offsetWidth; sh.classList.add('relay-shake');
+      await this.announce(`${idx + 1}/${n} · ${CLASS_INFO[cls].alt} erhebt sich`, 'blood');
+      this.render();
     },
     puzzleSolved() { window.FX_PUZZLES && window.FX_PUZZLES.onSolved(); },
     puzzleFailed() { window.FX_PUZZLES && window.FX_PUZZLES.onFailed(); }

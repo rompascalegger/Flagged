@@ -60,6 +60,11 @@
     toast(`+${n} Gold${why ? ' · ' + why : ''}`);
     return n;
   }
+  function grant(gold, packs, why) {
+    S.gold += gold || 0; S.freePacks += packs || 0; save();
+    toast(`+${gold} Gold${packs ? ` · +${packs} Gratis-Booster` : ''}${why ? ' · ' + why : ''}`);
+    return gold || 0;
+  }
   function rewardGame(win, level) { return win ? addGold(GAME_GOLD[level] || 50, 'Sieg') : addGold(15, 'Tapfer gekämpft'); }
   function rewardPuzzle(dateKey) {
     if (S.puzzleRewards[dateKey]) return 0;
@@ -523,7 +528,7 @@
   load(); loadDecks();
   window.FX_COLL = Object.assign(C, {
     RAR, RARITIES, rarityOf, cardLimit, addReason, validate, autoFill, starterCards, deckStats, activeDeckList,
-    rewardGame, rewardPuzzle, claimDaily, dailyAvailable, generatePack, buyPack, craft,
+    rewardGame, rewardPuzzle, grant, claimDaily, dailyAvailable, generatePack, buyPack, craft,
     state: () => S, decks: () => DK, reload: () => { load(); loadDecks(); }, savedDecks: (h) => DK.decks.filter(d => d.hero === h), setActive: (h, id) => { if (id) DK.active[h] = id; else delete DK.active[h]; saveDecks(); }, activeId: (h) => DK.active[h] || ''
   });
 })();
