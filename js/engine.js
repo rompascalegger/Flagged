@@ -16,7 +16,14 @@
     return a;
   }
 
+  // Vorteile der KI je Schwierigkeitsstufe (Tower of Fear übergibt eigene Werte)
+  const LEVEL_BONUS = {
+    easy: {}, medium: {},
+    hard: { start: 3, walls: 12, drawEvery: 3 },
+    boss: { start: 4, walls: 13, hand: 6, drawEvery: 2, playEvery: 3, sight: true }
+  };
   class Game {
+    static levelBonus(level) { return { ...(LEVEL_BONUS[level] || {}) }; }
     constructor(opts) {
       this.opts = opts;
       this.ui = opts.ui;
@@ -28,8 +35,12 @@
         deck: [], hand: [], discard: [], inPlay: [],
         wallsLeft: 10, points: 0, captures: 0, skip: 0, carrying: false,
         heroKnown: true, abilityUsed: false, turnCount: 0, next: {},
-        wolfMode: false, protectUntil: -1, wolfCard: null, mulliganDone: false
+        wolfMode: false, protectUntil: -1, wolfCard: null, mulliganDone: false, ability2Used: false
       }));
+      // Gegner-Boni (Endboss, Tower of Fear) und Klassen-Staffel des letzten Turmbosses
+      this.bonus = opts.bonus || Game.levelBonus(this.level);
+      this.relay = opts.relay || null;
+      this.relayIdx = 0;
       this.figs = [];
       this.walls = new Map();
       this.traps = [];
@@ -53,6 +64,13 @@
     cardName(ci) { return CARDS[ci.id].name; }
     pname(p) { return p === this.human ? 'Du' : 'Gegner'; }
     isAI(p) { return this.players[p].isAI; }
+    // Mysterium-Held vereint alle vier Heldenfähigkeiten
+    hasAbil(p, cls) { const c = this.P(p).cls; return c === cls || c === 'mystery'; }
+    lifeLimit(p) {
+      if (this.puzzle) return 6;
+      if (p === this.human) return this.bonus.lives || 6;
+      return this.relay ? 1 : 6;
+    }
     sq(x, y) { return COLS[x] + (y + 1); }
     inBoard(x, y) { return x >= 0 && y >= 0 && x < N && y < N; }
     homeRow(p) { return p === 0 ? 0 : N - 1; }
@@ -112,7 +130,7 @@
     knownHeroes(viewer, q) {
       const h = this.heroOf(q);
       if (!h) return [];
-      if (q === viewer || this.P(q).heroKnown) return [h];
+      if (q === viewer || this.P(q).heroKnown || (this.bonus.sight && this.isAI(viewer))) return [h];
       return [h, ...this.clonesOf(q)];
     }
     isProtected(f) { const P = this.P(f.owner); return P.turnCount < P.protectUntil; }
@@ -399,14 +417,25 @@
         this.log(`${who} ${this.sq(start.x, start.y)} → ${this.sq(f.x, f.y)}.`, f.owner === this.human ? '' : 'card');
       }
     }
+    // Prüft einen einzelnen Schritt erneut – Konter (z. B. Schildkonter) können das Brett mitten im Weg verändern
+    stepLegal(f, st) {
+      if (near(f, st) !== 1) return false;
+      const occ = this.figAt(st.x, st.y);
+      const enemyCap = occ && occ !== f && occ.owner !== f.owner && this.canCapture(f, occ);
+      if (f.kind === 'hero' && this.P(f.owner).wolfMode && enemyCap) return true;
+      if (occ && occ !== f && !enemyCap) return false;
+      if (this.blockedStep(f.x, f.y, st.x, st.y, this.turn.throughWalls && f.kind !== 'wolf')) return false;
+      if (this.isBlockedFor(f, st.x, st.y)) return false;
+      if (this.smokeHolding(f).some(c => !this.inCloud(c, st.x, st.y))) return false;
+      return true;
+    }
     async walkPath(f, path) {
       for (const st of path) {
         if (!f.alive || this.over || this.turn.endRequested || this.isSnared(f)) break;
-        const before = { x: f.x, y: f.y };
+        if (!this.stepLegal(f, st)) { this.log('Der Weg ist versperrt – die Bewegung endet hier.', 'bad'); break; }
         const ok = await this.stepTo(f, st);
         if (!ok) break;
         if (!f.alive || (f.x !== st.x || f.y !== st.y)) break;
-        void before;
       }
     }
     async forcedMove(f, x, y, o = {}) {
@@ -460,6 +489,12 @@
           this.fx('flag', { fig: f });
           await this.ui.announce(f.owner === this.human ? 'Flagge erbeutet!' : 'Der Gegner hat deine Flagge!', f.owner === this.human ? 'gold' : 'blood');
           if (this.puzzle) this.puzzleCheck('flag');
+        } else if (P.carrying && f.y === this.homeRow(f.owner) && this.relay && f.owner === this.human) {
+          P.carrying = false;
+          this.log('Du bringst die Flagge heim – der Schrecken weicht!', 'epic');
+          this.fx('score', { fig: f });
+          await this.relayAdvance(null, 'Flagge heimgebracht');
+          if (this.over) return;
         } else if (P.carrying && f.y === this.homeRow(f.owner)) {
           P.carrying = false; P.points++;
           this.log(`${this.pname(f.owner)} ${f.owner === this.human ? 'bringst' : 'bringt'} die Flagge heim: ${P.points} Flaggenpunkt${P.points > 1 ? 'e' : ''}!`, 'epic');
@@ -507,11 +542,18 @@
         P.heroKnown = true;
         if (P.carrying) { P.carrying = false; this.log('Die Flagge kehrt an ihren Ursprung zurück.'); }
         for (const c of this.clonesOf(f.owner)) { c.alive = false; this.fx('capture', { fig: c, x: c.x, y: c.y, soft: true }); }
+        const lim = this.lifeLimit(f.owner);
+        if (this.relay && f.owner !== this.human) {
+          this.log(`${this.pname(byP)} ${byP === this.human ? 'schnappst' : 'schnappt'} die gegnerische Heldenfigur!`, 'epic');
+          await this.relayAdvance({ x: f.x, y: f.y }, 'geschnappt');
+          this.render();
+          return true;
+        }
         P.skip += P.captures;
-        this.log(`${this.pname(byP)} ${byP === this.human ? 'schnappst' : 'schnappt'} ${f.owner === this.human ? 'deine Heldenfigur' : 'die gegnerische Heldenfigur'}! (${P.captures}/6)`, 'epic');
-        await this.ui.announce(f.owner === this.human ? `Geschnappt! (${P.captures}/6)` : `Held geschnappt! (${P.captures}/6)`, f.owner === this.human ? 'blood' : 'gold');
+        this.log(`${this.pname(byP)} ${byP === this.human ? 'schnappst' : 'schnappt'} ${f.owner === this.human ? 'deine Heldenfigur' : 'die gegnerische Heldenfigur'}! (${P.captures}/${lim})`, 'epic');
+        await this.ui.announce(f.owner === this.human ? `Geschnappt! (${P.captures}/${lim})` : `Held geschnappt! (${P.captures}/${lim})`, f.owner === this.human ? 'blood' : 'gold');
         if (this.puzzle) this.puzzleCheck('capture');
-        if (P.captures >= 6) { this.endGame(1 - f.owner, 'Sechsmal geschnappt'); }
+        if (P.captures >= lim) { this.endGame(1 - f.owner, lim === 6 ? 'Sechsmal geschnappt' : `${lim}-mal geschnappt`); }
       } else if (f.kind === 'clone') {
         this.log(`${byP === this.human ? 'Du schnappst' : 'Der Gegner schnappt'} einen Klon.`);
         if (!this.clonesOf(f.owner).length) P.heroKnown = true;
@@ -736,9 +778,9 @@
     }
 
     /* ---------------- Karten / Hand ---------------- */
-    buildDeck(cls) {
+    buildDeck(cls, list) {
       const deck = [];
-      for (const [id, n] of DECKS[cls]) for (let i = 0; i < n; i++) deck.push({ uid: UID++, id });
+      for (const [id, n] of (list || DECKS[cls])) for (let i = 0; i < n; i++) deck.push({ uid: UID++, id });
       return shuffle(deck);
     }
     async draw(p, n = 1, noLimit = false) {
@@ -1006,15 +1048,16 @@
       const [c0, c1] = [this.P(0).cls, this.P(1).cls];
       this.newFig(0, 'hero', START[0].x, START[0].y);
       this.newFig(1, 'hero', START[1].x, START[1].y);
-      this.P(0).deck = this.buildDeck(c0);
-      this.P(1).deck = this.buildDeck(c1);
-      if (this.level === 'boss') this.P(1).wallsLeft = 12;
+      const lists = this.opts.decks || [];
+      this.P(0).deck = this.buildDeck(c0, lists[0]);
+      this.P(1).deck = this.buildDeck(c1, lists[1]);
+      if (this.bonus.walls) this.P(1).wallsLeft = this.bonus.walls;
       this.render();
       await this.ui.announce('Aufstellung', 'silver');
       for (const p of [0, 1]) {
-        if (this.P(p).cls === 'assassin') await this.summonClones(p, 1, this.heroOf(p), 'shadow', { startLine: true });
+        if (this.hasAbil(p, 'assassin')) await this.summonClones(p, 1, this.heroOf(p), 'shadow', { startLine: true });
       }
-      for (const p of [0, 1]) if (this.P(p).cls === 'mage') await this.placePortals(p);
+      for (const p of [0, 1]) if (this.hasAbil(p, 'mage')) await this.placePortals(p);
       for (const p of [0, 1]) {
         const cand = this.allEdges().filter(k => this.canPlaceWallAt(k, { owner: p, restrictHalf: true }));
         const k = await this.pickEdge(p, cand, 'Aufstellung: Setze 1 Wand in deiner Spielfeldhälfte', { ai: key => window.FX_AI.wallPlaceValue(this, p, key) + Math.random() * 0.3 });
@@ -1022,7 +1065,7 @@
         this.render();
       }
       await this.draw(0, 2, true);
-      await this.draw(1, this.level === 'boss' ? 3 : 2, true);
+      await this.draw(1, this.bonus.start || 2, true);
       this.log('Die Schlacht beginnt. Spieler D1 beginnt.', 'epic');
     }
 
@@ -1072,9 +1115,13 @@
       await this.ui.turnBanner(p, false);
       if (!this.heroOf(p)) await this.rebirth(p);
       if (this.over) return;
-      if (!this.puzzle) await this.draw(p, 1);
+      if (!this.puzzle) {
+        const ev = this.bonus.drawEvery;
+        await this.draw(p, 1 + (p !== this.human && ev && k % ev === 0 ? 1 : 0));
+      }
       const nx = P.next[k] || {};
       if (nx.plays) this.turn.plays += nx.plays;
+      if (p !== this.human && !this.puzzle && this.bonus.playEvery && k % this.bonus.playEvery === 0) this.turn.plays++;
       if (nx.straight) this.turn.pools.hero.straight += nx.straight;
       if (nx.wolfstraight) this.turn.pools.wolf.straight += nx.wolfstraight;
       if (nx.dontplay) { this.turn.dontPlay = true; this.log(`${this.pname(p)} ${p === this.human ? 'darfst' : 'darf'} in diesem Zug keine Karten spielen.`, 'bad'); }
@@ -1082,6 +1129,46 @@
       if (p === 0 && k === 1 && !this.puzzle) this.turn.noPlay = true;
       if (P.wolfMode) this.turn.wallShifts = 1;
       if (this.puzzle && this.puzzle.turn) Object.assign(this.turn, JSON.parse(JSON.stringify(this.puzzle.turn)));
+      this.render();
+    }
+    /* ---------------- Klassen-Staffel (letzter Turmboss) ---------------- */
+    async relayAdvance(exclude, how) {
+      const p = 1 - this.human; const P = this.P(p);
+      const CI = window.FX_CARDS.CLASS_INFO;
+      const fallen = P.cls;
+      this.relayIdx++;
+      this.fx('relayFall', { cls: fallen, idx: this.relayIdx });
+      await this.ui.announce(`${CI[fallen].alt} bezwungen (${this.relayIdx}/${this.relay.length})`, 'gold');
+      this.log(`${CI[fallen].alt} ist gefallen (${how}). ${this.relayIdx}/${this.relay.length} Schrecken bezwungen.`, 'epic');
+      if (this.relayIdx >= this.relay.length) { this.endGame(this.human, 'Alle vier Schrecken bezwungen'); return; }
+      // alles des gefallenen Gegners verschwindet
+      for (const f of this.figs) if (f.alive && f.owner === p) { f.alive = false; this.fx('vanish', { fig: f }); }
+      this.portals = this.portals.filter(pt => pt.owner !== p);
+      this.traps = this.traps.filter(t => t.owner !== p);
+      this.clouds = this.clouds.filter(c => c.owner !== p);
+      this.blocks = this.blocks.filter(b => b.owner !== p);
+      const cls = this.relay[this.relayIdx];
+      Object.assign(P, {
+        cls, deck: this.buildDeck(cls), hand: [], discard: [], inPlay: [], wallsLeft: this.bonus.walls || 10,
+        skip: 0, captures: 0, carrying: false, heroKnown: true, abilityUsed: false, ability2Used: false,
+        wolfMode: false, protectUntil: -1, wolfCard: null, next: {}
+      });
+      if (this.cur === p) this.turn.endRequested = true;
+      // sofortiges Erscheinen auf der Heimreihe
+      const row = this.homeRow(p);
+      const free = [...Array(N).keys()].map(x => ({ x, y: row }))
+        .filter(q => !this.figAt(q.x, q.y) && !(exclude && exclude.x === q.x && exclude.y === q.y))
+        .sort((a, b) => Math.abs(a.x - START[p].x) - Math.abs(b.x - START[p].x));
+      const h = this.figs.find(f => f.owner === p && f.kind === 'hero');
+      const t = free[0] || { x: START[p].x, y: row };
+      h.alive = true; h.x = t.x; h.y = t.y; h.snare = new Set();
+      this.render();
+      this.fx('relaySpawn', { cls, fig: h });
+      this.ui.relaySpawn && await this.ui.relaySpawn(cls, this.relayIdx, this.relay.length);
+      this.log(`${CI[cls].alt} erhebt sich aus dem Schatten!`, 'epic');
+      if (cls === 'assassin') await this.summonClones(p, 1, h, 'shadow', { startLine: true });
+      if (cls === 'mage') await this.placePortals(p);
+      await this.draw(p, this.bonus.start || 2, true);
       this.render();
     }
     async rebirth(p) {
@@ -1093,12 +1180,12 @@
       const t = s || cand[0];
       const h = this.figs.find(f => f.owner === p && f.kind === 'hero');
       h.alive = true; h.x = t.x; h.y = t.y; h.snare = new Set();
-      P.abilityUsed = false; P.wolfMode = false; P.carrying = false; P.heroKnown = true; P.protectUntil = -1;
+      P.abilityUsed = false; P.ability2Used = false; P.wolfMode = false; P.carrying = false; P.heroKnown = true; P.protectUntil = -1;
       this.log(`${this.pname(p)}: Wiedergeburt auf ${this.sq(t.x, t.y)}.`, 'epic');
       this.fx('rebirth', { fig: h });
       this.render();
       await this.onEnter(h, { x: h.x, y: h.y }, { isMove: false, noPortal: true });
-      if (P.cls === 'assassin' && h.alive) await this.summonClones(p, 1, h, 'shadow', { startLine: true });
+      if (this.hasAbil(p, 'assassin') && h.alive) await this.summonClones(p, 1, h, 'shadow', { startLine: true });
     }
     async playTurn(p) {
       await this.startTurn(p);
@@ -1200,29 +1287,41 @@
     }
     heroAbilityState(p) {
       const P = this.P(p);
-      if (P.cls !== 'knight' && P.cls !== 'ranger') return { usable: false, passive: true };
-      if (P.abilityUsed) return { usable: false, reason: 'Bereits in diesem Leben genutzt.' };
+      if (!this.hasAbil(p, 'knight') && !this.hasAbil(p, 'ranger')) return { usable: false, passive: true };
+      const left = this.abilitiesLeft(p);
+      if (!left.length) return { usable: false, reason: 'Bereits in diesem Leben genutzt.' };
       if (p !== this.cur || !this.heroOf(p)) return { usable: false, reason: 'Nur in deinem Zug.' };
-      if (this.turn.noPlay && P.cls === 'knight') return { usable: true };
-      return { usable: true };
+      void P;
+      return { usable: true, left };
     }
-    async useHeroAbility(p) {
+    abilitiesLeft(p) {
+      const P = this.P(p); const out = [];
+      if (P.cls === 'mystery') { if (!P.abilityUsed) out.push('knight'); if (!P.ability2Used) out.push('ranger'); }
+      else if ((P.cls === 'knight' || P.cls === 'ranger') && !P.abilityUsed) out.push(P.cls);
+      return out;
+    }
+    async useHeroAbility(p, which) {
       const P = this.P(p);
-      if (!this.heroAbilityState(p).usable) return;
-      if (P.cls === 'knight') {
-        const v = await this.pickOption(p, [
-          { label: '+1 Karte spielen', value: 'play' }, { label: '+1 Karte ziehen', value: 'draw' }, { label: '+1 Feld gerade bewegen', value: 'move' }
-        ], 'Ritter – Heldenfähigkeit (1× pro Leben)', { optional: true, ai: o => window.FX_AI.knightOption(this, p, o.value) });
-        if (!v) return;
+      const st = this.heroAbilityState(p);
+      if (!st.usable) return;
+      const mys = P.cls === 'mystery';
+      const opts = [];
+      if (st.left.includes('knight') && (!which || which === 'knight')) opts.push({ label: '+1 Karte spielen', value: 'play' }, { label: '+1 Karte ziehen', value: 'draw' }, { label: '+1 Feld gerade bewegen', value: 'move' });
+      if (st.left.includes('ranger') && (!which || which === 'ranger')) opts.push({ label: mys ? 'Deck nach 1 Karte durchsuchen (Waldläufer)' : 'Deck nach 1 Karte durchsuchen', value: 'search' });
+      let v;
+      if (opts.length === 1 && opts[0].value === 'search') v = 'search';
+      else v = await this.pickOption(p, opts, mys ? 'Heldenfähigkeiten des Namenlosen (je 1× pro Leben)' : 'Ritter – Heldenfähigkeit (1× pro Leben)', { optional: true, ai: o => window.FX_AI.knightOption(this, p, o.value) });
+      if (!v) return;
+      if (v === 'search') {
+        if (mys) P.ability2Used = true; else P.abilityUsed = true;
+        this.log(`${this.pname(p)} ${p === this.human ? 'durchsuchst' : 'durchsucht'} das Deck (Heldenfähigkeit).`, 'epic');
+        await this.searchDeck(p, () => true, 1, 'Waldläufer: Wähle 1 Karte aus deinem Deck');
+      } else {
         P.abilityUsed = true;
         if (v === 'play') this.addPlays(1);
         else if (v === 'draw') await this.draw(p, 1);
         else this.addPool(p, 'hero', 'straight', 1);
         this.log(`${this.pname(p)} ${p === this.human ? 'nutzt' : 'nutzt'} die Heldenfähigkeit des Ritters.`, 'epic');
-      } else if (P.cls === 'ranger') {
-        P.abilityUsed = true;
-        this.log(`${this.pname(p)} ${p === this.human ? 'durchsuchst' : 'durchsucht'} das Deck (Heldenfähigkeit).`, 'epic');
-        await this.searchDeck(p, () => true, 1, 'Waldläufer: Wähle 1 Karte aus deinem Deck');
       }
       this.fx('heroPower', { p });
     }

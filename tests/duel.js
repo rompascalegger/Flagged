@@ -4,7 +4,7 @@ const ctx = { console, Math, Date, JSON, Promise, Set, Map, Array, Object, Strin
 ctx.window = ctx; ctx.setTimeout = (fn) => { setImmediate(fn); return 0; }; ctx.localStorage = { getItem: () => null, setItem: () => {} };
 vm.createContext(ctx);
 for (const f of ['icons.js', 'cards.js', 'engine.js', 'ai.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', f), 'utf8'), ctx, { filename: f });
-for (const k in ctx.FX_AI.LEVELS) ctx.FX_AI.LEVELS[k].delay = 0; if (process.env.OVR) { const o = JSON.parse(process.env.OVR); for (const k in o) Object.assign(ctx.FX_AI.LEVELS[k], o[k]); }
+for (const k in ctx.FX_AI.LEVELS) ctx.FX_AI.LEVELS[k].delay = 0; if (process.env.OVR) { const o = JSON.parse(process.env.OVR); for (const k in o) { if (!ctx.FX_AI.LEVELS[k]) ctx.FX_AI.LEVELS[k] = { ...ctx.FX_AI.LEVELS[o[k].base || 'hard'] }; Object.assign(ctx.FX_AI.LEVELS[k], o[k]); } }
 const stub = { log() {}, fx() {}, render() {}, animateMove: async () => {}, announce: async () => {}, cardPlayed: async () => {}, revealCard: async () => {}, pick: async () => null, offerCounters: async () => null, showCards: async () => {}, coin: async () => {}, toast: async () => {}, turnBanner: async () => {}, gameOver() {}, rotateBoardFx: async () => {}, drawFx() {}, snapFig() {} };
 const heroes = ['assassin', 'knight', 'ranger', 'mage'];
 (async () => {

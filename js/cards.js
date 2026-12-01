@@ -7,7 +7,8 @@
     knight:   { name: 'Ritter', alt: 'Ritter', color: '#d0893a', color2: '#5a2c0c', sigil: 'helm' },
     ranger:   { name: 'Waldläufer', alt: 'Jäger', color: '#8db33f', color2: '#2f4512', sigil: 'bow' },
     mage:     { name: 'Zauberer', alt: 'Magier', color: '#4f7fe6', color2: '#16245e', sigil: 'staff' },
-    neutral:  { name: 'Neutral', alt: 'Neutral', color: '#a3a8b2', color2: '#33363d', sigil: 'eye' }
+    neutral:  { name: 'Neutral', alt: 'Neutral', color: '#a3a8b2', color2: '#33363d', sigil: 'eye' },
+    mystery:  { name: 'Der Namenlose', alt: '???', color: '#b0244f', color2: '#2a0414', sigil: 'eye' }
   };
 
   const HEROES = {
@@ -22,7 +23,10 @@
       lore: 'Fallen, Fernschüsse und ein treuer Wolf.' },
     mage: { id: 4, cls: 'mage', name: 'Zauberer',
       text: 'Zu Spielbeginn: Platziere 2 {PORTALE} auf derselben horizontalen Linie. Betrittst du ein Portal, {TELEPORT} du dich zum anderen Portal. Die Portale können nur von dir und verbündeten Spielern benutzt werden.',
-      lore: 'Herr über Raum, Zeit und arkane Ströme.' }
+      lore: 'Herr über Raum, Zeit und arkane Ströme.' },
+    mystery: { id: '?', cls: 'mystery', name: 'Der Namenlose', hidden: true,
+      text: 'Vereint alle vier Heldenfähigkeiten:\n• Beschwört zu Spielbeginn und bei Wiedergeburt 1 {CLONE}.\n• Platziert zu Spielbeginn 2 {PORTALE}.\n• 1× pro Leben: Ritter-Fähigkeit (+1 {PLAY1}, +1 {P1} oder +1 {MOVEMENT_STRAIGHT}).\n• 1× pro Leben: Deck nach 1 Karte durchsuchen.',
+      lore: 'Er trägt die Gesichter aller, die im Turm gefallen sind.' }
   };
 
   /* ---------- kleine Hilfsfunktionen für Effekte ---------- */
@@ -581,10 +585,10 @@
       if (s) for (const k of s.o.walls) g.destroyWall(k);
     } });
   def({ id: 68, name: 'Doppelschuss', cls: 'ranger', types: ['ultimate'], art: 'bow',
-    text: '+1 {PLAY2} oder +2 {P2}.',
+    text: '+2 {PLAY2} oder +2 {P2}.',
     play: async (g, c) => {
-      const v = await g.pickOption(c.p, [{ label: '+1 Karte spielen', value: 'play' }, { label: '+2 Karten ziehen', value: 'draw' }], 'Doppelschuss: Wähle', { ai: o => o.value === 'draw' ? (g.P(c.p).hand.length <= 2 ? 3 : 1) : (g.P(c.p).hand.length >= 2 ? 2 : 0) });
-      if (v === 'play') g.addPlays(1); else await g.draw(c.p, 2);
+      const v = await g.pickOption(c.p, [{ label: '+2 Karten spielen', value: 'play' }, { label: '+2 Karten ziehen', value: 'draw' }], 'Doppelschuss: Wähle', { ai: o => o.value === 'draw' ? (g.P(c.p).hand.length <= 2 ? 3 : 1) : (g.P(c.p).hand.length >= 2 ? 2.5 : 0) });
+      if (v === 'play') g.addPlays(2); else await g.draw(c.p, 2);
     } });
   def({ id: 69, name: 'Eilsamen', cls: 'ranger', types: ['klasse'], art: 'BEGLEITER',
     text: 'Wähle eines:\n• Du oder dein {BEGLEITER} erhält +1 {MOVEMENT_STRAIGHT}.\n• Ein verbündeter Spieler oder ein {BEGLEITER} nach Wahl erhält in seinem nächsten Zug +1 {MOVEMENT_STRAIGHT}.',
@@ -632,14 +636,16 @@
   def({ id: 76, name: 'Felsensprung', cls: 'ranger', types: ['klasse'], art: 'ALL_WALLS',
     text: 'Du kannst dich diesen Zug durch {ALL_WALLS} bewegen.',
     play: async (g, c) => { g.turn.throughWalls = true; } });
+  // Schüsse (Fernschuss, Toxinschuss) fliegen nur gerade – nicht diagonal
+  const straightLOS = (g, s, e) => (s.x === e.x || s.y === e.y) && g.inLOS(s, e);
   def({ id: 77, name: 'Fernschuss', cls: 'ranger', types: ['klasse', 'konter'], art: 'bow', noClone: true, max: 2, cost: { discard: 1 },
     info: 'Kann nicht von einem Schattenklon aus gespielt werden. Diese Karte darf höchstens 2-mal in deinem Deck enthalten sein.',
     text: '{M1}: Die gegnerische Figur wird geschnappt.',
-    trigger: 'Nach einer {MOVE}: Eine gegnerische Figur befindet sich in {ABSTAND2} = 3 und {LOS}.',
+    trigger: 'Nach einer {MOVE}: Eine gegnerische Figur befindet sich in {ABSTAND2} = 3 und gerader {LOS} (nicht diagonal).',
     counter: { on: 'enter', test: (g, p, ev) => {
       if (ev.type !== 'enter' || !ev.isMove || ev.silent) return null;
       const shooters = g.figsOf(p).filter(f => f.kind === 'hero' || (f.kind === 'clone' && g.turn.clonesEmpowered === p));
-      const targets = enemyFigs(g, p).filter(e => !g.isProtected(e) && shooters.some(s => near(s, e) === 3 && g.inLOS(s, e)));
+      const targets = enemyFigs(g, p).filter(e => !g.isProtected(e) && shooters.some(s => near(s, e) === 3 && straightLOS(g, s, e)));
       return targets.length ? { targets } : null;
     } },
     play: async (g, c) => {
@@ -685,11 +691,11 @@
     play: async (g, c) => { await summonCloneNear(g, c, 1, 'tarn'); } });
   def({ id: 83, name: 'Toxinschuss', cls: 'ranger', types: ['klasse', 'konter'], art: 'SNARED',
     text: 'Die gegnerische Figur erhält in diesem und in ihrem nächsten Zug {SNARED}.',
-    trigger: 'Nach einer {MOVE}: Eine gegnerische Figur befindet sich in {ABSTAND2} ≥ 3 und {LOS}.',
+    trigger: 'Nach einer {MOVE}: Eine gegnerische Figur befindet sich in {ABSTAND2} ≥ 3 und gerader {LOS} (nicht diagonal).',
     counter: { on: 'enter', test: (g, p, ev) => {
       if (ev.type !== 'enter' || !ev.isMove || ev.silent) return null;
       const mine = g.figsOf(p).filter(f => f.kind !== 'wolf');
-      const targets = enemyFigs(g, p).filter(e => mine.some(s => near(s, e) >= 3 && g.inLOS(s, e)));
+      const targets = enemyFigs(g, p).filter(e => mine.some(s => near(s, e) >= 3 && straightLOS(g, s, e)));
       return targets.length ? { targets } : null;
     } },
     play: async (g, c) => {
@@ -920,5 +926,8 @@
     if (n !== 40) console.warn('Deck', k, 'hat', n, 'Karten');
   }
 
+  // Der Namenlose (Turm-Mysterium): jede Klassenkarte einmal + neutrale Grundausstattung
+  DECKS.mystery = Object.values(CARDS).filter(c => ['assassin', 'knight', 'ranger', 'mage'].includes(c.cls)).map(c => [c.id, 1])
+    .concat([[45, 2], [41, 2], [61, 2], [65, 2]]);
   window.FX_CARDS = { CARDS, HEROES, CLASS_INFO, DECKS, D4, D8 };
 })();

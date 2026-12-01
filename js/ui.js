@@ -66,6 +66,11 @@
     if (d.types.includes('team')) return `<div class="c-emb team" title="Teamkarte"><span>T</span></div>`;
     return '';
   }
+  function rarityGem(d) {
+    const C = window.FX_COLL; if (!C || d.cls === 'team') return '';
+    const r = C.rarityOf(d.id);
+    return `<i class="c-rar" style="--rc:${C.RAR[r].color}" title="${C.RAR[r].name}"></i>`;
+  }
   function cardHTML(card, o = {}) {
     const d = card.name ? card : CARDS[card.id];
     const ci = CLASS_INFO[d.cls];
@@ -85,7 +90,8 @@
         <div class="c-art"><div class="c-art-glow"></div>${artSVG(d.art)}</div>
         <div class="c-name">${esc(d.name)}</div>
         <div class="c-text">${extra.join('')}<div class="c-eff">${renderText(d.text)}</div></div>
-        <div class="c-foot"><span>${d.id}/110</span><span>${tags.join(' · ')}</span></div>
+        <div class="c-foot"><span>${rarityGem(d)}${d.id}/110</span><span>${tags.join(' · ')}</span></div>
+        ${String(o.cls || '').includes('relic') ? '<div class="c-relic"></div>' : ''}
       </div>
     </div>`;
   }
@@ -132,6 +138,8 @@
       this.board.addEventListener('mouseover', (e) => this.onBoardHover(e));
       this.board.addEventListener('mouseleave', () => this.clearPath());
       $('#my-hand').addEventListener('click', (e) => { const c = e.target.closest('.card'); if (c) this.openHandCard(c.dataset.uid); });
+      $('#my-hand').addEventListener('mouseover', (e) => { const c = e.target.closest('.card'); if (c) this.showPreview(c); });
+      $('#my-hand').addEventListener('mouseleave', () => this.hidePreview());
       $('#panel-right').addEventListener('click', (e) => this.onPanelClick(e));
       $('#panel-left').addEventListener('click', (e) => this.onPanelClick(e));
       document.addEventListener('keydown', (e) => {
@@ -303,7 +311,8 @@
     statsHTML(p) {
       const g = this.g; const P = g.P(p); const own = p === g.human;
       const pts = [0, 1].map(i => `<span class="pt ${i < P.points ? 'on' : ''}">${ICONS.FLAG}</span>`).join('');
-      const caps = Array.from({ length: 6 }, (_, i) => `<i class="${i < P.captures ? 'on' : ''}"></i>`).join('');
+      const lim = g.lifeLimit(p);
+      const caps = Array.from({ length: lim }, (_, i) => `<i class="${i < P.captures ? 'on' : ''}"></i>`).join('');
       const chips = [];
       if (P.carrying) chips.push(`<span class="chip gold">${ICONS.FLAG} trägt die Flagge</span>`);
       if (P.skip > 0) chips.push(`<span class="chip red">${SIGILS.hourglass} setzt ${P.skip}× aus</span>`);
@@ -315,11 +324,13 @@
       if (P.wolfMode) chips.push(`<span class="chip green">${ICONS.MODE} Wolfmodus</span>`);
       if (!P.heroKnown && g.clonesOf(p).length) chips.push(`<span class="chip arc">${ICONS.CLONES} Identität verborgen</span>`);
       if (!own) { const n = g.traps.filter(t => t.owner === p).length; if (n) chips.push(`<span class="chip arc">${ICONS.TRAP} ${n} verdeckte Falle${n > 1 ? 'n' : ''}</span>`); }
+      if (g.relay && !own) chips.push(`<span class="chip red">${SIGILS.skull || '☠'} Schrecken ${Math.min(g.relayIdx + 1, g.relay.length)}/${g.relay.length}</span>`);
       if (!g.heroOf(p) && !g.over) chips.push(`<span class="chip red">${SIGILS.hood} Held geschnappt</span>`);
-      const ability = (P.cls === 'knight' || P.cls === 'ranger') ? `<div class="abil ${P.abilityUsed ? 'used' : ''}">Heldenfähigkeit: ${P.abilityUsed ? 'verbraucht' : 'bereit'}</div>` : '';
+      const hasAb = g.hasAbil(p, 'knight') || g.hasAbil(p, 'ranger'); const abLeft = g.abilitiesLeft(p).length;
+      const ability = hasAb ? `<div class="abil ${abLeft ? '' : 'used'}">Heldenfähigkeit${P.cls === 'mystery' ? 'en' : ''}: ${abLeft ? (P.cls === 'mystery' ? abLeft + ' bereit' : 'bereit') : 'verbraucht'}</div>` : '';
       return `
         <div class="stat-row"><label>Flaggenpunkte</label><div class="pts">${pts}</div></div>
-        <div class="stat-row"><label>Geschnappt</label><div class="caps">${caps}<b>${P.captures}/6</b></div></div>
+        <div class="stat-row"><label>Geschnappt</label><div class="caps">${caps}<b>${P.captures}/${lim}</b></div></div>
         <div class="stat-grid">
           <div data-tip="Verbleibende Wände">${ICONS.WALLS}<b>${P.wallsLeft}</b></div>
           <div data-tip="Karten im Deck">${SIGILS.deck}<b>${P.deck.length}</b></div>
@@ -334,7 +345,7 @@
       const P = g.P(me), O = g.P(op);
       const lvl = { easy: 'Leicht', medium: 'Medium', hard: 'Stark', boss: 'Endboss' }[g.level];
       const lh = `
-        <div class="ptitle"><span class="who enemy">Gegner</span>${g.puzzle ? '' : `<span class="lvl ${g.level}">${lvl}</span>`}</div>
+        <div class="ptitle"><span class="who enemy">Gegner</span>${g.puzzle ? '' : g.opts.tower ? `<span class="lvl tower">${esc(g.opts.tower.label)}</span>` : `<span class="lvl ${g.level}">${lvl}</span>`}</div>
         <div class="herobox" data-act="zoomhero" data-cls="${O.cls}">${heroCardHTML(O.cls, { cls: 'mini' })}</div>
         ${this.statsHTML(op)}`;
       const L = $('#panel-left .pbody');
@@ -370,7 +381,7 @@
           ${win.length ? `<div class="tp-counter">${win.map((w, i) => `<button class="btn konter" data-act="counter" data-i="${i}">⚡ Konter: ${esc(CARDS[w.card.id].name)}</button>`).join('')}</div>` : ''}
           <div class="tp-btns">
             <button class="btn ${this.wallMode ? 'on' : ''}" data-act="wall" ${my && !g.busy && t.wallsUsed < t.walls && P.wallsLeft ? '' : 'disabled'}>${ICONS.WALL1} Wand setzen</button>
-            ${(P.cls === 'knight' || P.cls === 'ranger') ? `<button class="btn" data-act="hero" ${my && !g.busy && hs.usable ? '' : 'disabled'} data-tip="${esc(HEROES[P.cls].text.replace(/\{[A-Z0-9_]+\}/g, ''))}">${SIGILS[CLASS_INFO[P.cls].sigil]} Heldenfähigkeit</button>` : ''}
+            ${(g.hasAbil(me, 'knight') || g.hasAbil(me, 'ranger')) ? `<button class="btn" data-act="hero" ${my && !g.busy && hs.usable ? '' : 'disabled'} data-tip="${esc(HEROES[P.cls].text.replace(/\{[A-Z0-9_]+\}/g, ''))}">${SIGILS[CLASS_INFO[P.cls].sigil]} Heldenfähigkeit</button>` : ''}
             ${t.wallShifts > t.wallShiftsUsed && my ? `<button class="btn ${this.shiftMode ? 'on' : ''}" data-act="shift">${ICONS.MOVE_STRAIGHT} Wand verschieben</button>` : ''}
             ${g.mulliganAvailable && my ? `<button class="btn" data-act="mulligan" data-tip="Ganze Hand zurückmischen und 1 Karte weniger neu ziehen">↻ Mulligan</button>` : ''}
           </div>
@@ -481,8 +492,8 @@
       else if (d.types.includes('konter')) actions += `<p class="zoom-why">Konterkarte – spielbar, sobald ihre Bedingung erfüllt ist${this.myTurn() ? '' : ' (auch im gegnerischen Zug)'}.</p>`;
       else if (chk.ok && this.canAct()) actions += `<button class="btn gold big" data-z="play">Karte spielen</button>`;
       else actions += `<p class="zoom-why">${esc(chk.reason || (this.myTurn() ? 'Gerade nicht spielbar.' : 'Nicht dein Zug.'))}</p>`;
-      const info = [d.info && `<p><b>Info:</b> ${renderText(d.info)}</p>`, d.penalty && `<p class="pen"><b>Strafe:</b> ${renderText(d.penalty)}</p>`].filter(Boolean).join('');
-      this.zoom(cardHTML(card, { cls: 'big' }), `${info}<div class="zoom-actions">${actions}</div>`);
+      this.hidePreview();
+      this.zoom(cardHTML(card, { cls: 'big' }), `${this.cardInfoHTML(d)}<div class="zoom-actions">${actions}</div>`);
       $('#zoom .zoom-side').onclick = (e) => {
         const b = e.target.closest('[data-z]'); if (!b) return;
         this.closeZoom();
@@ -490,6 +501,53 @@
         if (b.dataset.z === 'counter') { SFX.play('counter'); g.actCounter(win); }
       };
     },
+    cardInfoHTML(d) {
+      const DESC = window.FX_DESC || { CARD: {} };
+      const t = d.types;
+      const tags = [t.includes('klasse') && 'Klassenkarte', t.includes('standard') && 'Standardkarte', t.includes('ultimate') && 'Ultimate', t.includes('konter') && 'Konterkarte', t.includes('trap') && 'Falle'].filter(Boolean).join(' · ');
+      const notes = [];
+      if (t.includes('konter')) notes.push('Spielbar, sobald die Bedingung erfüllt ist – auch im gegnerischen Zug. Zählt nicht als gespielte Karte.');
+      if (t.includes('trap')) notes.push('Wird verdeckt gelegt – der Gegner sieht weder Feld noch Karte.');
+      if (t.includes('ultimate')) notes.push('Wird beim Neumischen nicht zurück ins Deck gemischt.');
+      if (d.cost && d.cost.discard) notes.push(`Kosten: ${d.cost.discard === 'X' ? 'beliebig viele' : d.cost.discard} Handkarte${d.cost.discard === 1 ? '' : 'n'} abwerfen.`);
+      const toks = [...new Set([...(d.text + ' ' + (d.trigger || '')).matchAll(/\{([A-Z0-9_]+)\}/g)].map(m => m[1]))];
+      const sym = toks.map(k => `<div class="hp-s">${ICONS[k] ? `<span class="ic">${ICONS[k]}</span>` : ''}<span>${esc(window.FX_ICONS.LABELS[k] || k)}</span></div>`).join('');
+      return `<div class="hp-tags">${tags}</div>
+        <p class="hp-desc"><b>Was sie bewirkt:</b> ${esc(DESC.CARD[d.id] || '')}</p>
+        ${d.trigger ? `<p class="hp-trig"><b>⚡ Bedingung:</b> ${renderText(d.trigger)}</p>` : ''}
+        ${d.penalty ? `<p class="pen"><b>Strafe:</b> ${renderText(d.penalty)}</p>` : ''}
+        ${d.info ? `<p class="hp-note"><b>Info:</b> ${renderText(d.info)}</p>` : ''}
+        ${notes.map(n => `<p class="hp-note">${n}</p>`).join('')}
+        ${sym ? `<div class="hp-sym">${sym}</div>` : ''}`;
+    },
+    showPreview(el) {
+      const g = this.g; if (!g) return;
+      const card = g.P(g.human).hand.find(c => String(c.uid) === String(el.dataset.uid)); if (!card) return;
+      this.previewAt(el, CARDS[card.id], 'above');
+    },
+    // Grosse Kartenvorschau mit Klartext neben/über einem Element
+    previewAt(el, d, where = 'above') {
+      if (!d) return;
+      let hp = $('#hover-preview');
+      if (!hp) { hp = document.createElement('div'); hp.id = 'hover-preview'; document.body.appendChild(hp); }
+      const relic = window.FX_COLL && window.FX_COLL.state().relic[d.id];
+      const rar = window.FX_COLL ? window.FX_COLL.rarityOf(d.id) : null;
+      const rb = rar ? `<span class="rar-badge r-${rar}" style="--rc:${window.FX_COLL.RAR[rar].color}">${window.FX_COLL.RAR[rar].name}</span>` : '';
+      hp.innerHTML = `<div class="hp-card">${cardHTML(d, { cls: 'big' + (relic ? ' relic' : '') })}</div><div class="hp-info"><div class="hp-title">${esc(d.name)} ${rb}</div>${this.cardInfoHTML(d)}</div>`;
+      const r = el.getBoundingClientRect();
+      hp.style.top = hp.style.bottom = hp.style.left = '';
+      hp.classList.add('show');
+      const w = hp.offsetWidth, h = hp.offsetHeight;
+      if (where === 'above') {
+        hp.style.bottom = (window.innerHeight - r.top + 14) + 'px';
+        hp.style.left = Math.max(10, Math.min(window.innerWidth - w - 10, r.left + r.width / 2 - w / 2)) + 'px';
+      } else {
+        const right = r.right + 14 + w < window.innerWidth;
+        hp.style.left = (right ? r.right + 14 : Math.max(10, r.left - w - 14)) + 'px';
+        hp.style.top = Math.max(10, Math.min(window.innerHeight - h - 10, r.top + r.height / 2 - h / 2)) + 'px';
+      }
+    },
+    hidePreview() { const hp = $('#hover-preview'); if (hp) hp.classList.remove('show'); },
     zoom(cardHtml, side = '') {
       const z = $('#zoom');
       z.innerHTML = `<div class="zoom-inner"><div class="zoom-card">${cardHtml}</div><div class="zoom-side">${side}<button class="btn ghost" data-act="close">Schliessen</button></div></div>`;
@@ -587,7 +645,7 @@
     /* ---------- Engine-Rückmeldungen / Effekte ---------- */
     log(e) {
       const L = $('#log'); if (!L) return;
-      const d = document.createElement('div'); d.className = 'le ' + e.cls; d.textContent = e.text;
+      const d = document.createElement('div'); d.className = 'le' + (e.cls ? ' le-' + e.cls : ''); d.textContent = e.text;
       L.appendChild(d);
       while (L.children.length > 120) L.firstChild.remove();
       L.scrollTop = L.scrollHeight;
@@ -720,17 +778,29 @@
       SFX.play(win ? 'win' : 'lose');
       setTimeout(() => {
         const boss = g.level === 'boss';
-        const m = this.modal(`<div class="go ${win ? 'win' : 'lose'}">
-          <div class="go-sigil">${win ? ICONS.FLAG : SIGILS.dagger}</div>
+        const tw = g.opts.tower ? window.FX_TOWER.onGameOver(win, g) : null;
+        const gold = tw ? tw.gold : (window.FX_COLL ? window.FX_COLL.rewardGame(win, g.level) : 0);
+        const sub = tw ? (win ? (g.opts.tower.final ? 'Die Vier Schrecken sind gefallen. Der Turm gehört dir.' : 'Der Schrecken weicht – eine Medaille glüht in deiner Hand.') : 'Der Turm hat dich verschlungen.')
+          : (win ? (boss ? 'Der Endboss ist gefallen. Dein Name wird in Legenden besungen.' : 'Die Flaggen gehören dir.') : 'Die Schatten haben dich verschlungen.');
+        const m = this.modal(`<div class="go ${win ? 'win' : 'lose'}${tw ? ' tower' : ''}">
+          ${tw && win ? '' : `<div class="go-sigil">${win ? ICONS.FLAG : SIGILS.dagger}</div>`}
           <div class="go-title">${win ? 'Sieg' : 'Niederlage'}</div>
-          <div class="go-sub">${win ? (boss ? 'Der Endboss ist gefallen. Dein Name wird in Legenden besungen.' : 'Die Flaggen gehören dir.') : 'Die Schatten haben dich verschlungen.'}</div>
+          <div class="go-sub">${sub}</div>
+          ${tw ? tw.html : ''}
           <div class="go-reason">${esc(res.reason)}</div>
-          <div class="go-stats"><div><b>${g.P(g.human).points}</b>Flaggenpunkte</div><div><b>${g.P(1 - g.human).captures}</b>Gegner geschnappt</div><div><b>${g.P(g.human).turnCount}</b>Züge</div></div>
-          <div class="modal-btns"><button class="btn gold" data-go="again">Revanche</button><button class="btn ghost" data-go="menu">Hauptmenü</button></div>
+          <div class="go-stats"><div><b>${g.relay ? g.relayIdx + '/4' : g.P(g.human).points}</b>${g.relay ? 'Schrecken bezwungen' : 'Flaggenpunkte'}</div><div><b>${g.relay ? g.P(g.human).captures : g.P(1 - g.human).captures}</b>${g.relay ? 'Leben verloren' : 'Gegner geschnappt'}</div><div><b>${g.P(g.human).turnCount}</b>Züge</div></div>
+          ${gold && !tw ? `<div class="go-gold">${SIGILS.coin}<span>+${gold} Gold</span></div>` : ''}
+          <div class="modal-btns">${tw ? `<button class="btn gold" data-go="tower">Zum Turm</button><button class="btn" data-go="again">${win ? 'Erneut kämpfen' : 'Neuer Versuch'}</button>` : `<button class="btn gold" data-go="again">Revanche</button><button class="btn" data-go="collection">Booster öffnen</button>`}<button class="btn ghost" data-go="menu">Hauptmenü</button></div>
         </div>`, 'gameover');
         m.onclick = (e) => { const b = e.target.closest('[data-go]'); if (!b) return; this.closeModal(); window.FX_MAIN && window.FX_MAIN.afterGame(b.dataset.go); };
-        if (win && window.FX_MAIN) window.FX_MAIN.recordWin(g.level);
+        if (win && window.FX_MAIN && !tw) window.FX_MAIN.recordWin(g.level);
       }, 900);
+    },
+    async relaySpawn(cls, idx, n) {
+      SFX.play('boss');
+      const sh = $('#screen-game'); sh.classList.remove('relay-shake'); void sh.offsetWidth; sh.classList.add('relay-shake');
+      await this.announce(`${idx + 1}/${n} · ${CLASS_INFO[cls].alt} erhebt sich`, 'blood');
+      this.render();
     },
     puzzleSolved() { window.FX_PUZZLES && window.FX_PUZZLES.onSolved(); },
     puzzleFailed() { window.FX_PUZZLES && window.FX_PUZZLES.onFailed(); }

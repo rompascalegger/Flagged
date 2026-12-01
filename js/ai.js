@@ -11,8 +11,9 @@
   const LEVELS = {
     easy:   { noise: 34, cardChance: 0.35, counterChance: 0.15, counterMin: 25, wallMin: 20, wallChance: 0.25, threatExtra: 0, dangerW: 0.2, delay: 520, lookahead: false },
     medium: { noise: 9,  cardChance: 0.8, counterChance: 0.6, counterMin: 7,  wallMin: 10, wallChance: 0.8, threatExtra: 0, dangerW: 0.65, delay: 470, lookahead: false },
-    hard:   { noise: 0.5, cardChance: 1, counterChance: 1, counterMin: 4, wallMin: 7, wallChance: 1, threatExtra: 0, dangerW: 0.5, delay: 430, lookahead: false },
-    boss:   { noise: 0, cardChance: 1, counterChance: 1, counterMin: 3, wallMin: 7, wallChance: 1, threatExtra: 0, dangerW: 0.5, delay: 420, lookahead: false }
+    // ab Stark: Wandpaare (Sperren aus zwei Wänden) + Tempo-Bewertung des Flaggenrennens
+    hard:   { noise: 0, cardChance: 1, counterChance: 1, counterMin: 4, wallMin: 7, wallChance: 1, threatExtra: 0, dangerW: 0.5, delay: 430, lookahead: false, pairs: true, tempo: 1 },
+    boss:   { noise: 0, cardChance: 1, counterChance: 1, counterMin: 3, wallMin: 7, wallChance: 1, threatExtra: 0, dangerW: 0.5, delay: 420, lookahead: false, pairs: true, tempo: 1 }
   };
   const L = (g) => LEVELS[g.level] || LEVELS.medium;
 
@@ -112,6 +113,15 @@
     }
     s += 3.2 * P.wallsLeft;
     s += 40 * (O.captures - P.captures);
+    // Tempo (ab Stark): Wer zuerst punkten kann, zählt überproportional – erzwingt Blockaden & Rennen
+    if (lv.tempo) {
+      const turnsOf = (pl, figs, field) => figs.length ? Math.ceil(Math.min(...figs.map(f => remaining(pl, f, field))) / 2) : 15;
+      const sc = (T, pts) => (T <= 1 ? 70 : T <= 2 ? 34 : T <= 3 ? 14 : T <= 4 ? 5 : 0) * (pts >= 1 ? 1.8 : 1);
+      const myT = turnsOf(p, h ? [h] : [], fMe), opT = turnsOf(1 - p, oh, fOp);
+      s += lv.tempo * (sc(myT, P.points) - sc(opT, O.points) * 1.2);
+      // Konter-Druck: eigener Held kann den Flaggenträger im nächsten Zug erreichen
+      if (h && O.carrying && oh.some(e => !g.isProtected(e) && reachDist(g, h, e, 3) <= 3)) s += 18 * lv.tempo;
+    }
     return s;
   }
 
@@ -169,7 +179,8 @@
     const lv = L(g);
     const reach = g.reachable(f, opts.pools ? { pools: opts.pools } : {});
     const deep = opts.deep && lv.lookahead;
-    const score = deep ? () => replyMin(g, p) : () => evaluate(g, p);
+    const bl = lv.blend || 1;
+    const score = deep ? () => bl * replyMin(g, p) + (1 - bl) * evaluate(g, p) : () => evaluate(g, p);
     const base = score();
     let best = { gain: 0, entry: null };
     for (const e of reach.values()) {
@@ -242,6 +253,30 @@
     for (const k of edges) {
       const v = simulate(g, [{ wallAdd: k, owner: p }], () => evaluate(g, p)) - base;
       if (v > best.gain) best = { gain: v, key: k };
+    }
+    return best;
+  }
+
+  // Wandpaare (ab Stark): zwei Wände ergeben oft eine Sperre, die einzeln wertlos wirkt
+  function bestWallPair(g, p, K = 14) {
+    const edges = g.legalWallEdges(p);
+    const base = evaluate(g, p);
+    const singles = edges.map(k => ({ k, v: simulate(g, [{ wallAdd: k, owner: p }], () => evaluate(g, p)) - base }))
+      .sort((a, b) => b.v - a.v).slice(0, K);
+    let best = { gain: -Infinity, first: null, second: null };
+    const all = g.allEdges();
+    for (const s1 of singles) {
+      g.walls.set(s1.k, { owner: p });
+      try {
+        for (const k2 of all) {
+          if (g.walls.has(k2)) continue;
+          if (!g.canPlaceWallAt(k2, { owner: p, restrictHalf: g.P(p).turnCount <= 1 })) continue;
+          g.walls.set(k2, { owner: p });
+          const v = evaluate(g, p) - base;
+          g.walls.delete(k2);
+          if (v > best.gain) best = { gain: v, first: s1.k, second: k2 };
+        }
+      } finally { g.walls.delete(s1.k); }
     }
     return best;
   }
@@ -588,12 +623,10 @@
       // Heldenfähigkeit
       const hs = g.heroAbilityState(p);
       if (hs.usable) {
-        let s = 0;
-        if (P.cls === 'knight') {
-          const mv = moveCardScore(g, p, { straight: 1 });
-          s = mv > 25 ? mv : 0;
-        } else if (P.cls === 'ranger') s = (P.hand.length <= 1 || urgency(g, p) > 10) ? 4.5 : 0;
-        if (s > 0) opts.push({ type: 'hero', s });
+        let s = 0, which = null;
+        if (hs.left.includes('knight')) { const mv = moveCardScore(g, p, { straight: 1 }); if (mv > 25) { s = mv; which = 'knight'; } }
+        if (hs.left.includes('ranger')) { const r = (P.hand.length <= 1 || urgency(g, p) > 10) ? 4.5 : 0; if (r > s) { s = r; which = 'ranger'; } }
+        if (s > 0) opts.push({ type: 'hero', s, which });
       }
       // Bewegung
       for (const f of g.figsOf(p)) {
@@ -608,6 +641,10 @@
         const early = oh.length && goalDistFrom(g, 1 - p, oh[0]) > 5 && !g.P(1 - p).carrying;
         const min = lv.wallMin * (early ? 1.6 : 1);
         if (w.key && w.gain >= min) opts.push({ type: 'wall', key: w.key, s: w.gain * 0.9 });
+        else if (lv.pairs && g.turn.walls - g.turn.wallsUsed >= 2 && P.wallsLeft >= 2) {
+          const pr = bestWallPair(g, p);
+          if (pr.first && pr.gain >= min * 2) opts.push({ type: 'wall', key: pr.first, s: pr.gain * 0.45 });
+        }
       }
       // Wolfmodus: Wand verschieben
       if (g.turn.wallShifts > g.turn.wallShiftsUsed && g.walls.size) {
@@ -622,7 +659,7 @@
         tried.add(o.c.uid);
         await g.playCard(p, o.c, {});
       } else if (o.type === 'hero') {
-        await g.useHeroAbility(p);
+        await g.useHeroAbility(p, o.which);
       } else if (o.type === 'move') {
         await g.moveAlong(o.f, o.e.path);
       } else if (o.type === 'wall') {

@@ -1,6 +1,7 @@
 /* =========================================================
    FLAGGED – Dark-Fantasy-Soundtrack (live synthetisiert)
    Titel: „Das Auge erwacht“ · Schlacht: „Mauern aus Schatten“ · Endboss: „Der Schattenfürst“
+   Turm: „Der Turm der Furcht“ · Turmkampf: „Die Vier Schrecken“
    ========================================================= */
 (function () {
   const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -10,7 +11,10 @@
   const CH = {
     Dm: { n: [50, 53, 57], r: 38 }, Bb: { n: [46, 50, 53], r: 34 }, Gm: { n: [43, 46, 50], r: 31 },
     A: { n: [45, 49, 52], r: 33 }, F: { n: [41, 45, 48], r: 29 }, C: { n: [48, 52, 55], r: 36 },
-    Eb: { n: [51, 55, 58], r: 39 }, Am: { n: [45, 48, 52], r: 33 }
+    Eb: { n: [51, 55, 58], r: 39 }, Am: { n: [45, 48, 52], r: 33 },
+    // Turm: phrygisch/tritonisch – Neapolitaner, verminderte und übermässige Klänge
+    Db: { n: [49, 53, 56], r: 37 }, Ab: { n: [44, 48, 51], r: 32 }, Bbm: { n: [46, 49, 53], r: 34 },
+    Gdim: { n: [43, 46, 49], r: 31 }, Csd: { n: [49, 52, 55], r: 37 }, Daug: { n: [50, 54, 58], r: 38 }, Fm: { n: [41, 44, 48], r: 29 }
   };
 
   const SONGS = {
@@ -31,6 +35,25 @@
         { name: 'pulse2', chords: ['Dm', 'F', 'C', 'A', 'Dm', 'Bb', 'Gm', 'A'], drone: 1, choir: 'u', choirV: 0.025, strings: 0.045, pizz: 1, bells: [0], taiko: 'sparse' }
       ]
     },
+    // „Der Turm der Furcht“ – Dungeon: Herzschlag, Ketten, Flüstern, Orgel, Braams
+    tower: {
+      bpm: 58, gain: 0.8, loopFrom: 1,
+      sections: [
+        { name: 'gate', chords: ['Dm', 'Db', 'Dm', 'Gdim'], wind: 1, heart: 1, whisper: 1, drone: 1, choir: 'u', choirV: 0.03, braamFirst: 1, chains: [1, 3] },
+        { name: 'crypt', chords: ['Dm', 'Bbm', 'Db', 'Csd', 'Dm', 'Gdim', 'Bb', 'A'], drone: 1, organ: 0.026, choir: 'o', choirV: 0.035, trem: 0.018, heart: 1, bellsLow: [0, 4], chains: [2, 6], whisper: 1 },
+        { name: 'abyss', chords: ['Dm', 'Db', 'Bbm', 'A'], drone: 1, braamEvery: 2, choir: 'a', choirV: 0.045, choirHigh: 1, trem: 0.024, scrapeLast: 1, timpRollLast: 1, heart: 1 },
+        { name: 'echo', chords: ['Gdim', 'Dm', 'Fm', 'Dm'], wind: 1, whisper: 1, bellsLow: [0, 2], choir: 'u', choirV: 0.03, organ: 0.018, chains: [1] }
+      ]
+    },
+    towerfight: {
+      bpm: 108, gain: 0.6, loopFrom: 0,
+      sections: [
+        { name: 'dread', chords: ['Dm', 'Dm', 'Db', 'Dm', 'Bbm', 'Db', 'Gdim', 'A'], drone: 1, braamFirst: 1, ostinato: 0.05, taiko: 'drive', anvil: 1, choir: 'o', choirV: 0.03, heart: 1 },
+        { name: 'wrath', chords: ['Dm', 'Db', 'Bbm', 'A', 'Dm', 'Daug', 'Gdim', 'A'], drone: 1, ostinato: 0.055, choir: 'a', choirV: 0.055, chant: 1, choirHigh: 1, brass: 'melody3', trem: 0.022, taiko: 'full', timp: 1, anvil: 1, swellLast: 1 },
+        { name: 'pit', chords: ['Gdim', 'Dm', 'Db', 'Csd'], drone: 1, heart: 1, whisper: 1, trem: 0.02, braamEvery: 2, taiko: 'sparse', chains: [1, 3], scrapeLast: 1, timpRollLast: 1 },
+        { name: 'apex', chords: ['Dm', 'Bb', 'Db', 'A', 'Dm', 'Bbm', 'Daug', 'A'], drone: 1, hitFirst: 1, ostinato: 0.06, choir: 'a', choirV: 0.06, choirHigh: 1, organ: 0.022, brass: 'melody3', bassBrass: 1, taiko: 'drive', timp: 1, anvil: 1, swellLast: 1 }
+      ]
+    },
     boss: {
       bpm: 96, gain: 0.62, loopFrom: 0,
       sections: [
@@ -45,6 +68,9 @@
     [[0, 62, 2], [2, 65, 1], [3, 64, 1]], [[0, 65, 2], [2, 69, 2]], [[0, 67, 3], [3, 64, 1]], [[0, 62, 4]],
     [[0, 69, 2], [2, 70, 1], [3, 69, 1]], [[0, 65, 2], [2, 62, 2]], [[0, 64, 2], [2, 67, 2]], [[0, 61, 2], [2, 64, 1], [3, 69, 1]]
   ];
+  // Turm-Melodie: phrygisches Es, Tritonus Gis – unheilvoll
+  const MELODY3 = [[[0, 62, 1], [1, 63, 1], [2, 62, 1.5], [3.5, 61, 0.5]], [[0, 65, 2], [2, 63, 1], [3, 62, 1]], [[0, 68, 1.5], [1.5, 67, 0.5], [2, 65, 2]], [[0, 62, 3], [3, 61, 1]],
+    [[0, 70, 2], [2, 69, 1], [3, 68, 1]], [[0, 65, 1], [1, 63, 1], [2, 62, 2]], [[0, 61, 1], [1, 62, 1], [2, 63, 1], [3, 68, 1]], [[0, 69, 4]]];
   const MELODY2 = [[[0, 62, 1.5], [1.5, 63, 0.5], [2, 62, 2]], [[0, 70, 2], [2, 69, 2]], [[0, 65, 1], [1, 67, 1], [2, 70, 2]], [[0, 69, 3], [3, 61, 1]]];
 
   const M = {
@@ -223,6 +249,93 @@
       this.route(g, rnd(-0.5, 0.5), 0.4);
     },
 
+    /* ---------------- Turm-Instrumente ---------------- */
+    // gewaltiges „Braam“: tiefe, verstimmte Bläser, Filter öffnet sich, Tonhöhe sackt am Ende ab
+    braam(t, root, d = 3, v = 0.16) {
+      const a = this.ctx; const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 4;
+      lp.frequency.setValueAtTime(90, t); lp.frequency.exponentialRampToValueAtTime(900, t + 0.5); lp.frequency.exponentialRampToValueAtTime(260, t + d);
+      const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.12); g.gain.setValueAtTime(v * 0.8, t + d * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.6);
+      for (const [m, det, type] of [[root - 24, -9, 'sawtooth'], [root - 24, 9, 'sawtooth'], [root - 12, 0, 'square'], [root - 12, 13, 'sawtooth'], [root - 17, 0, 'sawtooth']]) {
+        const o = a.createOscillator(); o.type = type; o.frequency.setValueAtTime(mtof(m), t); o.frequency.setValueAtTime(mtof(m), t + d * 0.75); o.frequency.exponentialRampToValueAtTime(mtof(m) * 0.94, t + d + 0.5);
+        o.detune.value = det; const og = a.createGain(); og.gain.value = type === 'square' ? 0.25 : 0.4; o.connect(og); og.connect(lp); o.start(t); o.stop(t + d + 0.7);
+      }
+      const sub = a.createOscillator(); sub.type = 'sine'; sub.frequency.value = mtof(root - 24); const sg = a.createGain(); sg.gain.value = 0.5; sub.connect(sg); sg.connect(g); sub.start(t); sub.stop(t + d + 0.7);
+      lp.connect(g); this.route(g, 0, 0.55);
+    },
+    heartbeat(t, v = 0.5) {
+      const a = this.ctx;
+      for (const [dt, vv] of [[0, 1], [0.24, 0.7]]) {
+        const o = a.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(62, t + dt); o.frequency.exponentialRampToValueAtTime(34, t + dt + 0.18);
+        const g = a.createGain(); g.gain.setValueAtTime(0.0001, t + dt); g.gain.exponentialRampToValueAtTime(v * vv, t + dt + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dt + 0.3);
+        o.connect(g); o.start(t + dt); o.stop(t + dt + 0.35); this.route(g, 0, 0.1);
+      }
+    },
+    // Flüstern: gefiltertes Rauschen mit wandernden Formanten, links/rechts im Raum
+    whisper(t, d = 2.2, v = 0.05) {
+      const a = this.ctx; const n = a.createBufferSource(); n.buffer = this.noiseBuf; n.loop = true;
+      const hp = a.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1400;
+      const sum = a.createGain();
+      for (const f of [rnd(1800, 2600), rnd(3000, 4200)]) {
+        const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 9; bp.frequency.setValueAtTime(f, t);
+        bp.frequency.linearRampToValueAtTime(f * rnd(0.7, 1.3), t + d * 0.5); bp.frequency.linearRampToValueAtTime(f * rnd(0.7, 1.3), t + d);
+        hp.connect(bp); bp.connect(sum);
+      }
+      const am = a.createOscillator(); am.frequency.value = rnd(5, 9); const amg = a.createGain(); amg.gain.value = 0.5; am.connect(amg);
+      const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.4); g.gain.setValueAtTime(v, t + d - 0.6); g.gain.linearRampToValueAtTime(0.0001, t + d);
+      amg.connect(g.gain);
+      n.connect(hp); sum.connect(g); n.start(t, rnd(0, 2)); n.stop(t + d + 0.1); am.start(t); am.stop(t + d + 0.1);
+      this.route(g, rnd(-0.9, 0.9), 0.9);
+    },
+    // Ketten: unharmonische Metallanschläge, kurz hintereinander
+    chain(t, v = 0.06) {
+      const a = this.ctx;
+      for (let i = 0; i < 4 + Math.floor(Math.random() * 3); i++) {
+        const tt = t + i * rnd(0.05, 0.12); const mix = a.createGain();
+        for (const mul of [1, 2.71, 4.13, 6.2]) {
+          const o = a.createOscillator(); o.type = 'sine'; o.frequency.value = rnd(1100, 1500) * mul;
+          const g = a.createGain(); g.gain.setValueAtTime(v / mul, tt); g.gain.exponentialRampToValueAtTime(0.0001, tt + 0.25);
+          o.connect(g); g.connect(mix); o.start(tt); o.stop(tt + 0.3);
+        }
+        this.route(mix, rnd(-0.7, 0.7), 0.85);
+      }
+    },
+    // Metallisches Kratzen (Resonanzfilter-Sweep)
+    scrape(t, d = 2.5, v = 0.05) {
+      const a = this.ctx; const n = a.createBufferSource(); n.buffer = this.noiseBuf; n.loop = true;
+      const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 26; bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(3200, t + d);
+      const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + d * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      n.connect(bp); bp.connect(g); n.start(t); n.stop(t + d + 0.05); this.route(g, rnd(-0.4, 0.4), 0.8);
+    },
+    // Streichertremolo sul ponticello, hoch und nervös
+    tremolo(t, notes, d, v) {
+      const a = this.ctx;
+      notes.forEach((m, i) => {
+        const o = a.createOscillator(); o.type = 'sawtooth'; o.frequency.value = mtof(m); o.detune.value = rnd(-8, 8);
+        const bp = a.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = mtof(m) * 3; bp.Q.value = 1.4;
+        const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + 0.6); g.gain.setValueAtTime(v, t + d); g.gain.linearRampToValueAtTime(0.0001, t + d + 0.5);
+        const lfo = a.createOscillator(); lfo.type = 'square'; lfo.frequency.value = rnd(11, 14); const lg = a.createGain(); lg.gain.value = v * 0.9; lfo.connect(lg); lg.connect(g.gain);
+        o.connect(bp); bp.connect(g); o.start(t); o.stop(t + d + 0.6); lfo.start(t); lfo.stop(t + d + 0.6);
+        this.route(g, (i - 1) * 0.6, 0.6);
+      });
+    },
+    organ(t, notes, d, v) {
+      const a = this.ctx;
+      for (const m of notes) for (const [mul, gv] of [[0.5, 0.8], [1, 1], [2, 0.45], [3, 0.2], [4, 0.15]]) {
+        const o = a.createOscillator(); o.type = 'sine'; o.frequency.value = mtof(m) * mul;
+        const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v * gv, t + 0.25); g.gain.setValueAtTime(v * gv, t + d); g.gain.linearRampToValueAtTime(0.0001, t + d + 0.9);
+        o.connect(g); o.start(t); o.stop(t + d + 1); this.route(g, rnd(-0.3, 0.3), 0.85);
+      }
+    },
+    anvil(t, v = 0.07) {
+      const a = this.ctx; const mix = a.createGain();
+      for (const [f, dec] of [[1840, 0.5], [2730, 0.35], [4100, 0.25], [690, 0.6]]) {
+        const o = a.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
+        const g = a.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+        o.connect(g); g.connect(mix); o.start(t); o.stop(t + dec + 0.05);
+      }
+      this.route(mix, 0.4, 0.7);
+    },
+
     /* ---------------- Sequenzer ---------------- */
     scheduleBar(t0, sec, bi) {
       const S = this.song; const beat = 60 / S.bpm; const barDur = beat * 4;
@@ -263,6 +376,27 @@
         for (const b of [0, 1.5, 3]) this.brass(t0 + b * beat, ch.r + 12, beat * 0.6, 0.08, 0);
       }
       if (sec.bassBrass) { this.brass(t0, ch.r, beat * 1.9, 0.07, 0); this.brass(t0 + beat * 2, ch.r, beat * 1.9, 0.06, 0); }
+      // Turm-Elemente
+      if (sec.braamFirst && bi === 0) this.braam(t0, ch.r + 12, barDur * 1.6);
+      if (sec.braamEvery && bi % sec.braamEvery === 0) this.braam(t0, ch.r + 12, barDur * 1.3, 0.13);
+      if (sec.heart) { const hb = sec.ostinato ? 2 : 1; for (let i = 0; i < hb; i++) this.heartbeat(t0 + i * barDur / hb, 0.45); }
+      if (sec.whisper && Math.random() < 0.55) this.whisper(t0 + rnd(0, barDur * 0.6), rnd(1.6, 3));
+      if (sec.chains && sec.chains.includes(bi)) this.chain(t0 + rnd(0.2, barDur * 0.7));
+      if (sec.scrapeLast && last) this.scrape(t0 + beat, barDur - beat);
+      if (sec.bellsLow && sec.bellsLow.includes(bi)) this.bell(t0, ch.r, 0.13);
+      if (sec.trem) this.tremolo(t0, ch.n.map(m => m + 24), barDur * 0.98, sec.trem);
+      if (sec.organ) this.organ(t0, ch.n, barDur * 0.95, sec.organ);
+      if (sec.anvil) { this.anvil(t0 + beat * 1); this.anvil(t0 + beat * 3, 0.05); }
+      if (sec.ostinato) {
+        // tiefe Achtel-Ostinati mit phrygischer kleiner Sekunde
+        const pat = [0, 0, 1, 0, 0, 0, 1, 7, 0, 0, 1, 0, 0, 1, 0, 6];
+        const step = barDur / pat.length;
+        pat.forEach((iv, i) => this.strings(t0 + i * step + hum(), ch.r + 12 + iv, step * 0.8, sec.ostinato * (i % 4 === 0 ? 1.4 : 1), -0.2, false));
+      }
+      if (sec.brass === 'melody3') for (const [b, m, d] of MELODY3[bi % MELODY3.length]) {
+        this.brass(t0 + b * beat + hum(), m - 12, d * beat * 0.95, 0.075, 0.15);
+        this.brass(t0 + b * beat + hum(), m - 24, d * beat * 0.95, 0.04, -0.15);
+      }
       const tk = sec.taiko;
       if (tk === 'soft') { this.taiko(t0, 0.5); this.taiko(t0 + beat * 2, 0.4, 1.1, 0.2); }
       else if (tk === 'sparse') { if (bi % 2 === 0) this.taiko(t0, 0.45); if (bi % 4 === 3) this.taiko(t0 + beat * 3.5, 0.3, 1.2, 0.3); }

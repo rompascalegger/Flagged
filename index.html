@@ -7,7 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700;900&family=Cinzel+Decorative:wght@700;900&family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=8">
+<link rel="stylesheet" href="css/style.css?v=13">
 </head>
 <body>
 <div id="orn" aria-hidden="true"><i class="o-l"></i><i class="o-r"></i><i class="o-t"></i><i class="o-b"></i></div>
@@ -106,7 +106,9 @@
   <canvas id="smoke-front"></canvas>
   <nav class="menu">
     <button class="btn gold big" data-nav="setup">In die Schlacht</button>
+    <button class="btn big tower-btn" data-nav="tower"><span class="tb-eye"></span>Tower of Fear<span class="tb-eye"></span></button>
     <button class="btn big" data-nav="puzzles">Tägliches Rätsel</button>
+    <button class="btn big" data-nav="collection">Sammlung &amp; Decks</button>
     <div class="menu-row"><button class="btn" data-nav="rules">Regeln</button><button class="btn" data-nav="cards">Kartenkompendium</button></div>
     <div id="trophies"></div>
   </nav>
@@ -119,13 +121,13 @@
 <section id="screen-setup" class="screen">
   <div class="setup-wrap">
     <header class="sh"><button class="btn small ghost" data-nav="title">‹ Zurück</button><h2>Wähle deine Schlacht</h2><span></span></header>
-    <h3 class="sec">Dein Held</h3>
-    <div id="pick-me" class="pick-heroes"></div>
+    <div id="pick-me" class="pick-heroes" hidden></div>
+    <div id="pick-deck" class="pick-deck" hidden></div>
     <div class="setup-cols">
       <div><h3 class="sec">Dein Gegner</h3><div id="pick-op" class="pick-op"></div></div>
       <div><h3 class="sec">Schwierigkeit</h3><div id="pick-lvl" class="pick-lvl"></div></div>
     </div>
-    <div class="setup-go"><div id="setup-summary"></div><button class="btn gold big" data-nav="start">In die Schlacht ziehen</button></div>
+    <div class="setup-go"><div id="setup-summary"></div><button class="btn gold big" data-nav="start">Deck wählen &amp; kämpfen</button></div>
   </div>
 </section>
 
@@ -164,7 +166,17 @@
   </div>
 </section>
 
+<!-- ===================== SAMMLUNG & DECKS ===================== -->
+<section id="screen-collection" class="screen">
+  <div class="coll-wrap">
+    <header class="sh"><button class="btn small ghost" data-nav="title">‹ Zurück</button><h2>Sammlung &amp; Decks</h2><div id="coll-wallet" class="wallet"></div></header>
+    <nav class="coll-tabs"><button data-tab="packs">Booster</button><button data-tab="cards">Sammlung</button><button data-tab="decks">Decks</button></nav>
+    <div id="coll-body"></div>
+  </div>
+</section>
+
 <!-- ===================== OVERLAYS ===================== -->
+<div id="pack-stage" class="pack-stage"></div>
 <div id="played" class="played"></div>
 <div id="announce" class="announce"></div>
 <div id="coin" class="coin"></div>
@@ -228,16 +240,19 @@
   </div>
 </div>
 
-<script src="js/icons.js?v=8"></script>
-<script src="js/cards.js?v=8"></script>
-<script src="js/engine.js?v=8"></script>
-<script src="js/ai.js?v=8"></script>
-<script src="js/boardart.js?v=8"></script>
-<script src="js/smoke.js?v=8"></script>
-<script src="js/ui.js?v=8"></script>
-<script src="js/music.js?v=8"></script>
-<script src="js/puzzles.js?v=8"></script>
-<script src="js/intro.js?v=8"></script>
-<script src="js/main.js?v=8"></script>
+<script src="js/icons.js?v=13"></script>
+<script src="js/cards.js?v=13"></script>
+<script src="js/engine.js?v=13"></script>
+<script src="js/ai.js?v=13"></script>
+<script src="js/boardart.js?v=13"></script>
+<script src="js/smoke.js?v=13"></script>
+<script src="js/carddesc.js?v=13"></script>
+<script src="js/collection.js?v=13"></script>
+<script src="js/ui.js?v=13"></script>
+<script src="js/music.js?v=13"></script>
+<script src="js/puzzles.js?v=13"></script>
+<script src="js/intro.js?v=13"></script>
+<script src="js/tower.js?v=13"></script>
+<script src="js/main.js?v=13"></script>
 </body>
 </html>
