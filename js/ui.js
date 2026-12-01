@@ -12,47 +12,111 @@
 
   /* ---------------- Sound (synthetisch, WebAudio) ---------------- */
   const SFX = {
-    ctx: null, on: true, vol: 0.32,
+    ctx: null, on: true, vol: 0.32, bus: null,
     init() { try { this.on = localStorage.getItem('flagged.sound') !== 'off'; } catch (e) { } },
     ac() { if (!this.ctx) { try { this.ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } } if (this.ctx.state === 'suspended') this.ctx.resume(); return this.ctx; },
     toggle() { this.on = !this.on; try { localStorage.setItem('flagged.sound', this.on ? 'on' : 'off'); } catch (e) { } return this.on; },
-    noise(dur, freq, q, gain, type = 'lowpass', sweep) {
+    // Ausgangsbus: trocken + Hallraum + Kompressor – macht alle Effekte grösser und runder
+    out(send = 0.25) {
+      const a = this.ac(); if (!a) return null;
+      if (!this.bus) {
+        const comp = a.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.25;
+        comp.connect(a.destination);
+        const dry = a.createGain(); dry.connect(comp);
+        const verb = a.createConvolver(); const len = Math.floor(a.sampleRate * 2.6); const b = a.createBuffer(2, len, a.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let lp = 0; for (let i = 0; i < len; i++) { const t = i / len; lp += ((Math.random() * 2 - 1) - lp) * (0.6 - 0.45 * t); d[i] = lp * Math.pow(1 - t, 2.4); } }
+        verb.buffer = b; const wet = a.createGain(); wet.gain.value = 0.9; verb.connect(wet); wet.connect(comp);
+        this.bus = { dry, verb };
+      }
+      const g = a.createGain(); g.connect(this.bus.dry);
+      if (send > 0) { const s = a.createGain(); s.gain.value = send; g.connect(s); s.connect(this.bus.verb); }
+      return g;
+    },
+    noise(dur, freq, q, gain, type = 'lowpass', sweep, delay = 0, send = 0.2) {
       const a = this.ac(); if (!a || !this.on) return;
+      const t = a.currentTime + delay;
       const len = Math.floor(a.sampleRate * dur); const b = a.createBuffer(1, len, a.sampleRate); const d = b.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2);
       const s = a.createBufferSource(); s.buffer = b;
-      const f = a.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
-      if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, a.currentTime + dur);
+      const f = a.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t); f.Q.value = q;
+      if (sweep) f.frequency.exponentialRampToValueAtTime(sweep, t + dur);
       const g = a.createGain(); g.gain.value = gain * this.vol;
-      s.connect(f); f.connect(g); g.connect(a.destination); s.start();
+      s.connect(f); f.connect(g); g.connect(this.out(send)); s.start(t);
     },
-    tone(freq, dur, type = 'sine', gain = 0.4, slide, delay = 0) {
+    tone(freq, dur, type = 'sine', gain = 0.4, slide, delay = 0, send = 0.25, attack = 0.015) {
       const a = this.ac(); if (!a || !this.on) return;
       const t = a.currentTime + delay;
       const o = a.createOscillator(); o.type = type; o.frequency.setValueAtTime(freq, t);
       if (slide) o.frequency.exponentialRampToValueAtTime(slide, t + dur);
-      const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain * this.vol, t + 0.015); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-      o.connect(g); g.connect(a.destination); o.start(t); o.stop(t + dur + 0.05);
+      const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain * this.vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(this.out(send)); o.start(t); o.stop(t + dur + 0.05);
     },
+    /* --- epische Bausteine --- */
+    boom(v = 1, delay = 0, pitch = 1) {   // Kino-Einschlag: Sub-Drop + Knall + Rauschschweif
+      this.tone(90 * pitch, 1.6, 'sine', 1.1 * v, 28 * pitch, delay, 0.15, 0.004);
+      this.tone(160 * pitch, 0.35, 'triangle', 0.5 * v, 60 * pitch, delay, 0.3, 0.003);
+      this.noise(0.12, 2600, 0.7, 0.9 * v, 'lowpass', 400, delay, 0.3);
+      this.noise(1.8, 900, 0.5, 0.35 * v, 'lowpass', 120, delay, 0.7);
+    },
+    shimmer(base = 1046, n = 7, v = 0.22, delay = 0, step = 0.055) {   // funkelndes Glockenarpeggio
+      const sc = [0, 4, 7, 12, 16, 19, 24, 28, 31];
+      for (let i = 0; i < n; i++) {
+        const f = base * Math.pow(2, sc[i % sc.length] / 12);
+        this.tone(f, 1.3, 'sine', v, null, delay + i * step, 0.7, 0.003);
+        this.tone(f * 2.76, 0.5, 'sine', v * 0.25, null, delay + i * step, 0.8, 0.002);
+      }
+    },
+    riser(dur = 1, v = 0.4, delay = 0, from = 200, to = 2400) {   // Spannungsaufbau
+      this.noise(dur, from * 2, 2.5, 0.7 * v, 'bandpass', to * 3, delay, 0.5);
+      this.tone(from, dur, 'sawtooth', 0.12 * v, to, delay, 0.5, dur * 0.8);
+      this.tone(from * 1.5, dur, 'sine', 0.25 * v, to * 1.5, delay, 0.5, dur * 0.8);
+    },
+    chord(notes, dur = 1.8, v = 0.16, delay = 0, type = 'sawtooth') {   // heller Chor-/Bläserakkord
+      const a = this.ac(); if (!a || !this.on) return;
+      const t = a.currentTime + delay;
+      for (const m of notes) for (const det of [-9, 0, 9]) {
+        const o = a.createOscillator(); o.type = type; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12); o.detune.value = det;
+        const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(600, t); lp.frequency.exponentialRampToValueAtTime(3200, t + 0.25); lp.frequency.exponentialRampToValueAtTime(1200, t + dur);
+        const g = a.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v * this.vol / 3, t + 0.06); g.gain.setValueAtTime(v * this.vol / 3, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(lp); lp.connect(g); g.connect(this.out(0.6)); o.start(t); o.stop(t + dur + 0.05);
+      }
+    },
+    whoosh(v = 0.5, delay = 0, up = true) { this.noise(0.38, up ? 500 : 3000, 1.2, v, 'bandpass', up ? 3500 : 400, delay, 0.25); },
+    coin(delay = 0) { this.tone(1975, 0.12, 'square', 0.08, null, delay, 0.3, 0.002); this.tone(2637, 0.35, 'square', 0.08, null, delay + 0.07, 0.4, 0.002); },
     play(kind) {
       if (!this.on) return;
       switch (kind) {
-        case 'step': this.noise(0.12, 380, 1, 0.5); break;
-        case 'wall': this.tone(70, 0.3, 'sine', 0.8, 45); this.noise(0.25, 600, 0.7, 0.6); break;
-        case 'break': this.noise(0.5, 1400, 0.6, 0.9, 'lowpass', 200); this.tone(55, 0.4, 'triangle', 0.6, 30); break;
-        case 'card': this.noise(0.28, 900, 0.8, 0.45, 'bandpass', 3200); break;
-        case 'capture': this.tone(220, 0.5, 'square', 0.18, 110); this.tone(331, 0.45, 'triangle', 0.25, 160); this.noise(0.4, 3000, 0.5, 0.5, 'highpass'); this.tone(60, 0.6, 'sine', 0.9, 35); break;
-        case 'flag': [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.5, 'sine', 0.35, null, i * 0.09)); break;
-        case 'score': [392, 523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.7, 'triangle', 0.3, null, i * 0.08)); this.tone(98, 1.2, 'sine', 0.7); break;
-        case 'teleport': this.tone(300, 0.45, 'sine', 0.35, 1400); this.tone(450, 0.4, 'triangle', 0.15, 2000); break;
-        case 'counter': this.tone(1600, 0.25, 'sawtooth', 0.14, 200); this.noise(0.3, 2500, 1, 0.4, 'bandpass'); break;
-        case 'turn': this.tone(110, 1.4, 'sine', 0.55, 104); this.tone(165, 1.2, 'sine', 0.25); break;
-        case 'snare': this.tone(1800, 0.3, 'sine', 0.2, 2600); this.tone(2400, 0.3, 'sine', 0.12, 3200, 0.05); break;
-        case 'trap': this.noise(0.18, 2200, 2, 0.8, 'bandpass'); this.tone(140, 0.25, 'square', 0.25, 70); break;
-        case 'win': [262, 330, 392, 523, 659, 784].forEach((f, i) => this.tone(f, 1.4, 'triangle', 0.3, null, i * 0.12)); break;
-        case 'lose': [220, 207, 196, 174].forEach((f, i) => this.tone(f, 1.0, 'sawtooth', 0.12, null, i * 0.25)); break;
-        case 'click': this.tone(880, 0.06, 'triangle', 0.15); break;
-        case 'boss': this.tone(55, 2.2, 'sawtooth', 0.25, 40); this.noise(1.6, 300, 0.7, 0.6, 'lowpass', 80); break;
+        case 'step': this.noise(0.12, 380, 1, 0.5, 'lowpass', null, 0, 0.1); this.tone(70, 0.12, 'sine', 0.25, 50, 0, 0.05); break;
+        case 'wall': this.tone(70, 0.45, 'sine', 0.9, 38, 0, 0.2, 0.004); this.noise(0.3, 700, 0.7, 0.7, 'lowpass', 150); this.noise(0.08, 3000, 1, 0.3, 'highpass'); break;
+        case 'break': this.boom(0.8, 0, 1.2); this.noise(0.7, 4000, 0.5, 0.6, 'highpass', 800, 0.02, 0.5); break;
+        case 'card': this.whoosh(0.5); this.tone(880, 0.25, 'triangle', 0.08, 1320, 0.05, 0.5); break;
+        case 'capture': this.boom(0.85); this.tone(220, 0.5, 'square', 0.14, 110); this.tone(331, 0.45, 'triangle', 0.2, 160); this.noise(0.4, 3000, 0.5, 0.5, 'highpass'); this.chord([45, 52, 57], 1.2, 0.14, 0.02); break;
+        case 'flag': this.chord([60, 64, 67, 72], 1.6, 0.14); this.shimmer(784, 6, 0.18, 0.05); this.tone(98, 1.2, 'sine', 0.5, null, 0, 0.2); break;
+        case 'score': this.boom(0.7); this.chord([55, 62, 67, 71, 74], 2.4, 0.2, 0.05); [392, 523, 659, 784, 1046, 1318].forEach((f, i) => this.tone(f, 0.9, 'triangle', 0.25, null, 0.08 + i * 0.08, 0.6)); this.shimmer(1568, 8, 0.12, 0.5); break;
+        case 'teleport': this.tone(300, 0.5, 'sine', 0.35, 1400, 0, 0.6); this.tone(450, 0.45, 'triangle', 0.15, 2000, 0, 0.6); this.shimmer(1318, 5, 0.1, 0.2, 0.04); break;
+        case 'counter': this.tone(1600, 0.25, 'sawtooth', 0.14, 200); this.noise(0.3, 2500, 1, 0.4, 'bandpass'); this.boom(0.45, 0, 1.5); break;
+        case 'turn': this.tone(110, 1.4, 'sine', 0.55, 104, 0, 0.5); this.tone(165, 1.2, 'sine', 0.25, null, 0, 0.5); this.tone(220, 1.6, 'sine', 0.12, null, 0.05, 0.8); break;
+        case 'snare': this.tone(1800, 0.3, 'sine', 0.2, 2600); this.tone(2400, 0.3, 'sine', 0.12, 3200, 0.05); this.noise(0.25, 5000, 3, 0.25, 'bandpass', 2500); break;
+        case 'trap': this.noise(0.18, 2200, 2, 0.8, 'bandpass'); this.tone(140, 0.25, 'square', 0.25, 70); this.boom(0.5, 0.02, 1.4); break;
+        case 'win': this.boom(0.9); this.chord([48, 55, 60, 64, 67], 3.2, 0.22, 0.05); [262, 330, 392, 523, 659, 784].forEach((f, i) => this.tone(f, 1.6, 'triangle', 0.26, null, 0.1 + i * 0.12, 0.7)); this.shimmer(1046, 9, 0.14, 0.9); break;
+        case 'lose': this.boom(0.7, 0, 0.8); [220, 207, 196, 174].forEach((f, i) => this.tone(f, 1.2, 'sawtooth', 0.12, null, i * 0.25, 0.6)); this.chord([41, 44, 48], 2.6, 0.12, 0.6); break;
+        case 'click': this.tone(880, 0.06, 'triangle', 0.15, null, 0, 0.05); break;
+        case 'boss': this.boom(1, 0, 0.7); this.tone(55, 2.4, 'sawtooth', 0.25, 40, 0, 0.4); this.noise(1.8, 300, 0.7, 0.6, 'lowpass', 80, 0, 0.6); this.chord([38, 39, 45], 2.2, 0.12, 0.1); break;
+        case 'gold': for (let i = 0; i < 5; i++) this.coin(i * 0.07); this.shimmer(1568, 4, 0.08, 0.3); break;
+        /* --- Booster --- */
+        case 'packHover': this.tone(660, 0.15, 'sine', 0.06, 990, 0, 0.6); break;
+        case 'packCharge': this.riser(1.05, 0.7); this.tone(55, 1.1, 'sine', 0.6, 82, 0, 0.3, 0.6); for (let i = 0; i < 6; i++) this.noise(0.06, 1500, 2, 0.25, 'bandpass', null, 0.15 + i * 0.13, 0.2); break;
+        case 'packTear': this.boom(1.1); this.noise(0.5, 1800, 0.8, 0.9, 'bandpass', 6000, 0, 0.5); this.chord([50, 57, 62, 69], 2.2, 0.18, 0.04); this.shimmer(1174, 8, 0.12, 0.15, 0.04); break;
+        case 'deal': this.whoosh(0.35, 0, true); this.noise(0.05, 4000, 1, 0.2, 'highpass', null, 0.12, 0.1); break;
+        case 'tease': this.tone(220, 0.8, 'sine', 0.08, 233, 0, 0.8, 0.3); break;
+        case 'r-common': this.whoosh(0.45, 0, false); this.tone(660, 0.4, 'triangle', 0.14, null, 0.05, 0.5); break;
+        case 'r-epic': this.whoosh(0.5, 0, false); this.chord([64, 71, 76], 1.2, 0.12, 0.02, 'triangle'); this.shimmer(1318, 5, 0.12, 0.08); break;
+        case 'r-heroic': this.boom(0.45, 0, 1.4); this.chord([62, 69, 74, 78], 1.8, 0.16, 0.02); this.shimmer(1174, 7, 0.14, 0.1); break;
+        case 'r-legendary': this.boom(0.9); this.chord([50, 57, 62, 66, 69, 74], 3, 0.24, 0.03); this.shimmer(880, 9, 0.16, 0.15); this.shimmer(1760, 7, 0.08, 0.6); this.tone(73, 2.6, 'sine', 0.5, null, 0, 0.4); break;
+        case 'r-ascendant': this.boom(1.2, 0, 0.75); this.riser(0.5, 0.4, 0, 400, 3000); this.chord([38, 45, 50, 57, 62, 66, 69], 4, 0.26, 0.45); this.boom(1, 0.45, 1); this.shimmer(880, 9, 0.18, 0.6); this.shimmer(1760, 9, 0.1, 1.1); break;
+        case 'relic': this.shimmer(1046, 9, 0.16, 0, 0.035); this.shimmer(2093, 9, 0.08, 0.3, 0.035); this.chord([72, 76, 79, 84], 2.2, 0.1, 0.1, 'triangle'); break;
+        case 'newCard': this.tone(1568, 0.18, 'square', 0.06, null, 0, 0.3, 0.002); this.tone(2093, 0.4, 'square', 0.06, null, 0.08, 0.5, 0.002); break;
+        case 'packDone': this.chord([60, 64, 67, 72], 1.6, 0.12, 0, 'triangle'); this.shimmer(1046, 6, 0.1, 0.1); break;
       }
     }
   };

@@ -57,11 +57,13 @@
   function addGold(n, why) {
     if (!n) return 0;
     S.gold += n; save();
+    window.FX_SFX && window.FX_SFX.play('gold');
     toast(`+${n} Gold${why ? ' · ' + why : ''}`);
     return n;
   }
   function grant(gold, packs, why) {
     S.gold += gold || 0; S.freePacks += packs || 0; save();
+    window.FX_SFX && window.FX_SFX.play('gold');
     toast(`+${gold} Gold${packs ? ` · +${packs} Gratis-Booster` : ''}${why ? ' · ' + why : ''}`);
     return gold || 0;
   }
@@ -302,37 +304,89 @@
       return new Promise((resolve) => {
         const st = $('#pack-stage');
         const SFX = window.FX_SFX;
-        st.innerHTML = `<div class="ps-inner">
+        const snd = (k) => SFX && SFX.play(k);
+        const rankOf = (r) => RARITIES.indexOf(r.rarity);
+        const best = res.reduce((m, r) => Math.max(m, rankOf(r)), 0);
+        const bestColor = RAR[RARITIES[best]].color;
+        st.innerHTML = `<div class="ps-inner" style="--best:${bestColor}">
+          <div class="ps-rays"></div>
           <div class="ps-pack" style="--pc:${pack.color}"><div class="pack-art big"><div class="pack-foil"></div><div class="pack-sig">${ICONS().SIGILS[pack.sigil]}</div><div class="pack-name">${esc(pack.name)}</div><div class="pack-brand">FLAGGED</div></div></div>
           <div class="ps-hint">Klicke auf den Booster, um ihn aufzureissen</div>
-          <div class="ps-cards">${res.map((r, i) => `<div class="ps-slot r-${r.rarity}${r.relic ? ' relic' : ''}" data-i="${i}" style="--rc:${RAR[r.rarity].color};--d:${i}">
+          <div class="ps-cards">${res.map((r, i) => `<div class="ps-slot r-${r.rarity}${r.relic ? ' relic' : ''}${rankOf(r) >= 2 || r.relic ? ' tease' : ''}" data-i="${i}" style="--rc:${RAR[r.rarity].color};--d:${i}">
               <div class="ps-flip"><div class="ps-back">${R().cardBackHTML()}</div><div class="ps-front">${R().cardHTML({ id: r.id }, { cls: r.relic ? 'relic' : '' })}</div></div>
               <div class="ps-label">${rarityBadge(r.id)}${r.isNew ? '<span class="ps-new">Neu!</span>' : ''}${r.relic ? '<span class="ps-relic">Relikt</span>' : ''}${r.shards ? `<span class="ps-shard">+${r.shards} Splitter</span>` : ''}</div>
             </div>`).join('')}</div>
           <div class="ps-btns"><button class="btn" data-ps="all">Alle aufdecken</button><button class="btn gold" data-ps="done" disabled>Weiter</button></div>
         </div>`;
         st.classList.add('open');
-        let opened = false, flipped = 0;
+        const later = (fn, ms) => setTimeout(fn, ms);
+        const drop = (el, ms) => later(() => el.parentNode && el.parentNode.removeChild(el), ms);
+        // Funkenregen in Seltenheitsfarbe
+        const burst = (x, y, color, n, power = 1) => {
+          for (let i = 0; i < n; i++) {
+            const sp = document.createElement('i'); sp.className = 'ps-spark';
+            const ang = Math.random() * Math.PI * 2, dist = (60 + Math.random() * 220) * power;
+            sp.style.cssText = `left:${x}px;top:${y}px;--dx:${Math.cos(ang) * dist}px;--dy:${Math.sin(ang) * dist - 40 * power}px;--s:${0.5 + Math.random() * 1.2};--c:${color};--t:${0.7 + Math.random() * 0.7}s`;
+            st.appendChild(sp); drop(sp, 1500);
+          }
+        };
+        const flash = (cls) => { const f = document.createElement('div'); f.className = 'screenflash ' + cls; document.body.appendChild(f); drop(f, 900); };
+        const shake = (big) => { st.classList.remove('shake', 'shake-big'); void st.offsetWidth; st.classList.add(big ? 'shake-big' : 'shake'); };
+        const center = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+        const callout = (slot, name) => {
+          const c = document.createElement('div'); c.className = 'ps-callout'; c.textContent = name + '!';
+          slot.appendChild(c); drop(c, 1900);
+        };
+        let opened = false, flipped = 0, busy = false;
+        const dealSounds = () => res.forEach((_, i) => later(() => snd('deal'), 90 * i));
+        const open = (fast) => {
+          if (opened) return; opened = true;
+          const p = $('.ps-pack', st);
+          if (fast) { st.classList.add('torn', 'dealt'); snd('packTear'); dealSounds(); return; }
+          busy = true; st.classList.add('charging'); snd('packCharge');
+          later(() => {
+            st.classList.remove('charging'); st.classList.add('torn');
+            snd('packTear'); flash(best >= 3 ? 'gold' : 'time'); shake(best >= 3);
+            const [x, y] = center(p); burst(x, y, bestColor, 26 + best * 10, 1.4); burst(x, y, '#fff6d8', 14, 0.9);
+            later(() => { st.classList.add('dealt'); dealSounds(); busy = false; }, 600);
+          }, 1050);
+        };
         const flip = (slot) => {
-          if (!slot || slot.classList.contains('flipped')) return;
-          slot.classList.add('flipped'); flipped++;
-          const r = res[+slot.dataset.i];
-          const rank = RARITIES.indexOf(r.rarity);
-          SFX && SFX.play(rank >= 4 ? 'boss' : rank >= 3 ? 'score' : rank >= 2 ? 'flag' : 'card');
-          if (rank >= 3 || r.relic) { const f = document.createElement('div'); f.className = 'screenflash ' + (rank >= 4 ? 'time' : 'gold'); document.body.appendChild(f); setTimeout(() => f.remove(), 900); }
-          if (flipped >= res.length) $('[data-ps="done"]', st).disabled = false;
+          if (!slot || slot.classList.contains('flipped') || slot.classList.contains('revealing')) return;
+          const r = res[+slot.dataset.i]; const rank = rankOf(r);
+          const go = () => {
+            slot.classList.remove('revealing');
+            slot.classList.add('flipped'); flipped++;
+            snd('r-' + r.rarity);
+            const [x, y] = center(slot);
+            burst(x, y, RAR[r.rarity].color, [6, 14, 24, 42, 64][rank], [0.5, 0.7, 0.9, 1.3, 1.7][rank]);
+            if (rank >= 3) { flash(rank >= 4 ? 'time' : 'gold'); shake(rank >= 4); callout(slot, RAR[r.rarity].name); }
+            else if (rank === 2) flash('arcane');
+            if (r.relic) later(() => { snd('relic'); burst(x, y, '#ffffff', 30, 1.2); }, 350);
+            if (r.isNew) later(() => snd('newCard'), rank >= 3 ? 700 : 380);
+            if (flipped >= res.length) later(() => { snd('packDone'); const b = $('[data-ps="done"]', st); if (b) { b.disabled = false; b.classList.add('ready'); } }, 600);
+          };
+          // Ascendant: Zeitlupe – die Karte lädt sich erst auf
+          if (rank >= 4) { slot.classList.add('revealing'); SFX && SFX.riser(0.75, 0.6); later(go, 800); return; }
+          go();
+        };
+        let lastHover = null;
+        st.onmouseover = (e) => {
+          const t = e.target.closest('.ps-pack, .ps-slot.tease:not(.flipped)');
+          if (t && t !== lastHover) { lastHover = t; snd(t.classList.contains('ps-pack') ? 'packHover' : 'tease'); }
+          if (!t) lastHover = null;
         };
         st.onclick = (e) => {
-          if (!opened && e.target.closest('.ps-pack')) {
-            opened = true; SFX && SFX.play('break');
-            st.classList.add('torn');
-            setTimeout(() => st.classList.add('dealt'), 650);
-            return;
-          }
-          const s = e.target.closest('.ps-slot'); if (s && opened) { flip(s); return; }
+          if (busy) return;
+          if (!opened && e.target.closest('.ps-pack')) { open(false); return; }
+          const s2 = e.target.closest('.ps-slot'); if (s2 && opened) { flip(s2); return; }
           const b = e.target.closest('[data-ps]'); if (!b) return;
-          if (b.dataset.ps === 'all') { if (!opened) { opened = true; st.classList.add('torn', 'dealt'); } $$('.ps-slot', st).forEach((s2, i) => setTimeout(() => flip(s2), 180 * i)); }
-          if (b.dataset.ps === 'done' && !b.disabled) { st.classList.remove('open', 'torn', 'dealt'); st.innerHTML = ''; resolve(); }
+          if (b.dataset.ps === 'all') {
+            const wasOpen = opened; open(true);
+            let t = wasOpen ? 0 : 500;
+            $$('.ps-slot', st).forEach((s3) => { later(() => flip(s3), t); t += rankOf(res[+s3.dataset.i]) >= 3 ? 1300 : 330; });
+          }
+          if (b.dataset.ps === 'done' && !b.disabled) { st.classList.remove('open', 'torn', 'dealt', 'charging', 'shake', 'shake-big'); st.innerHTML = ''; st.onmouseover = null; resolve(); }
         };
       });
     },
